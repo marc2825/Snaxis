@@ -112,7 +112,7 @@ The sidebar panel (**Tool** tab) holds what changes from task to task; its **Lim
 
 Snap To and Align Only are saved in the `.blend` file per scene; the others are add-on preferences.
 
-**Shortcut** in the add-on preferences: the key of Move with Guides in the 3D Viewport, `Shift+F` by default (a key Blender does not use there). The checkbox turns it off; a changed key shows a button that sets it back. It is the same item as in Preferences → Keymap > 3D View, and Blender keeps changes with the preferences. Up to 2.2.0 the default was `Shift+G` in the Object Mode and Mesh keymaps, in place of Select Grouped / Select Similar; a key changed there does not carry over, so set it again here.
+**Shortcut** in the add-on preferences: the key of Move with Guides in the 3D Viewport, `Shift+F` by default (a key Blender does not use there). The checkbox turns it off; a changed key shows a button that sets it back. It is the same item as in Preferences → Keymap > 3D View, and Blender keeps changes with the preferences. Up to 2.2.0 the default was `Shift+G` in the Object Mode and Mesh keymaps, in place of Select Grouped / Select Similar. Nothing of that shortcut carries over to 2.3.0: a changed key is back to `Shift+F`, and a shortcut turned off with Use Shortcut is on again, so set or turn it off again here.
 
 ## Language
 

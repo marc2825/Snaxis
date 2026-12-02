@@ -10,7 +10,7 @@ Changes asked for by the Blender Extensions review.
 
 ### Changed
 
-- The shortcut is now `Shift+F` in the 3D Viewport. Move with Guides has its own item in the 3D View keymap and no longer takes over `Shift+G` (Select Grouped / Select Similar), whose keymaps come first there. If you changed the key in an earlier version, set it again in the add-on preferences. (#38)
+- The shortcut is now `Shift+F` in the 3D Viewport. Move with Guides has its own item in the 3D View keymap and no longer takes over `Shift+G` (Select Grouped / Select Similar), whose keymaps come first there. Nothing of the old shortcut carries over: a key you changed is back to `Shift+F`, and a shortcut you turned off (Use Shortcut) is on again. Set or turn it off again in the add-on preferences. (#38, #41)
 - After installing a new version of the legacy add-on over an older one, restart Blender. (#38)
 
 ### Removed

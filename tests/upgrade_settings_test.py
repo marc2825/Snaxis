@@ -21,10 +21,11 @@ second one without --factory-startup so that it loads what the first saved):
       --phase after OLD.zip NEW.zip
 
 before: installs and enables OLD.zip, changes every preference both versions
-  have, saves, installs NEW.zip over it (as Install from Disk does), saves.
+  have and turns its shortcut off, saves, installs NEW.zip over it (as Install from Disk does), saves.
 after: the add-on is enabled at start-up as the new version, with those
   preferences as they were changed, and its own Shift+F item in the 3D View
-  keymap.
+  keymap, on even though the old version's shortcut was turned off (Use
+  Shortcut, up to 2.2.0) - the docs tell users so.
 
 Exit code 0 = every check passed.
 """
@@ -87,7 +88,8 @@ def addon_items():
     kc = bpy.context.window_manager.keyconfigs.addon
     found = []
     for km in (kc.keymaps if kc else ()):
-        found += [(km.name, k.type, k.shift) for k in km.keymap_items if k.idname == MOVE]
+        found += [(km.name, k.type, k.shift, k.active) for k in km.keymap_items
+                  if k.idname == MOVE]
     return found
 
 
@@ -102,6 +104,9 @@ def phase_before(old_zip, new_zip):
     for name, value in CUSTOM_PREFS.items():
         setattr(p, name, value)
     check("old_settings_changed", values(p) == expected(), str(values(p)))
+    # Use Shortcut (up to 2.2.0) turned off: it does not carry over (#41)
+    if hasattr(p, "hotkeys_enabled"):
+        p.hotkeys_enabled = False
     bpy.ops.wm.save_userpref()
 
     # Update in place, as Install from Disk over the old version does
@@ -122,7 +127,9 @@ def phase_after(_old_zip, new_zip):
     check("new_version_loaded", match is not None and match.group(1) == version,
           f"{info.get('name')} {version}")
     check("preferences_kept", values(p) == expected(), str(values(p)))
-    check("own_keymap_item", addon_items() == [("3D View", "F", True)], str(addon_items()))
+    # The new item is on, also when the old version's shortcut was off (#41)
+    check("own_keymap_item_on", addon_items() == [("3D View", "F", True, True)],
+          str(addon_items()))
     check("registered", hasattr(bpy.types, "SMARTCLIP_PT_panel")
           and "smartclip_enabled" in bpy.types.Scene.bl_rna.properties)
 

@@ -56,13 +56,9 @@ Settings: Sidebar (`N`) > Tool > Snaxis, and the add-on preferences.
 Documentation, source code and issue tracker: https://github.com/marc2825/Snaxis
 ```
 
-**Version notes** (if the upload form asks for them), for 2.1.1:
+**Version notes** (if the upload form asks for them). 2.2.0 was the first version submitted (2.1.1 was prepared but not uploaded); later ones are uploaded as new versions of the same extension.
 
-```markdown
-First release on the platform. Formerly called Smart Clipping, with the same features as its legacy add-on on GitHub; enabling the extension and the legacy add-on together is refused with a message.
-```
-
-For 2.2.0:
+For 2.2.0 (the first submission):
 
 ```markdown
 - PageUp / PageDown or Alt + wheel change the snap distance during a move (kept when you confirm, put back when you cancel); the wheel alone still zooms.
@@ -74,7 +70,7 @@ For 2.2.0:
 For 2.3.0 (after the review):
 
 ```markdown
-- The shortcut is now Shift+F, the add-on's own item in the 3D View keymap (it no longer takes over Shift+G in Blender's Object Mode and Mesh keymaps). A key changed in an earlier version needs to be set again.
+- The shortcut is now Shift+F, the add-on's own item in the 3D View keymap (it no longer takes over Shift+G in Blender's Object Mode and Mesh keymaps). Nothing of the old shortcut carries over: a changed key is back to Shift+F, and a turned-off shortcut is on again.
 - The add-on registers only its own things: no check for another installed copy, no keymap changes beyond its own item, no handling of older versions.
 ```
 
@@ -144,12 +140,12 @@ On the 2.2.0 submission (all done in 2.3.0):
 
 ## Submitting (the owner)
 
-1. Push the `v2.1.1` tag (or have it pushed) so the release workflow publishes both ZIPs; it runs the UI tests on the source and on the installed extension first.
-2. Download `snaxis-v2.1.1-extension.zip` and its `.sha256` from the release and check the checksum (`sha256sum -c snaxis-v2.1.1-extension.sha256`, or `Get-FileHash` on Windows).
+1. Push the `vX.Y.Z` tag of the version to upload (or have it pushed) so the release workflow publishes both ZIPs; it runs the UI tests on the source and on the installed extension first. (2.2.0 was submitted, and 2.3.0 answers the review.)
+2. Download `snaxis-vX.Y.Z-extension.zip` and its `.sha256` from the release and check the checksum (`sha256sum -c snaxis-vX.Y.Z-extension.sha256`, or `Get-FileHash` on Windows).
 3. Optionally drag the ZIP into Blender 4.2 or later and try a move once.
 4. Sign in at https://extensions.blender.org/ with your Blender ID (create one at https://id.blender.org/ if needed). The account should be the one that will maintain the listing (guideline: the uploader is the owner / maintainer).
-5. Open https://extensions.blender.org/submit/ and upload the ZIP. The site reads the name, tagline, version, tags, license and website from the manifest.
+5. First version: open https://extensions.blender.org/submit/ and upload the ZIP. Later versions: upload the ZIP as a new version on the extension's page, with its [version notes](#listing-text). The site reads the name, tagline, version, tags, license and website from the manifest.
 6. On the draft page, paste the [listing text](#listing-text), add the [media](#media) (icon, featured image, screenshots, optionally the video), and set the support / issue link to https://github.com/marc2825/Snaxis/issues if asked.
 7. Submit for review. The extension shows as "Awaiting Review" in the [approval queue](https://extensions.blender.org/approval-queue/); moderators comment there.
-8. If they ask for changes ("Awaiting Changes"): fix them here, release a new patch version (2.1.1) the same way, and upload that ZIP as a new version of the same extension.
+8. If they ask for changes ("Awaiting Changes"): fix them here, release a new version the same way (2.3.0 for the review of 2.2.0), upload that ZIP as a new version of the same extension, and answer in the review thread.
 9. After approval: update the README's installation steps to point to the platform (Get Extensions), then announce it.
