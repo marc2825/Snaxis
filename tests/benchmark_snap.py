@@ -8,7 +8,7 @@ Usage:
   blender --background --factory-startup --python tests/benchmark_snap.py
   blender --background --factory-startup --python tests/benchmark_snap.py -- --quick
   blender --background --factory-startup --python tests/benchmark_snap.py -- --sizes 10000,500000 --json out.json
-  blender --background --factory-startup --python tests/benchmark_snap.py -- --impl PATH/TO/smart_clipping
+  blender --background --factory-startup --python tests/benchmark_snap.py -- --impl PATH/TO/snaxis
 
 Every search backend of the package (screen-space grid, 3D KD-tree) runs on
 the same synthetic point clouds, views and queries.  ``--impl`` benchmarks
@@ -407,7 +407,7 @@ def markdown(rows):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("--impl", default=os.path.join(ROOT_DIR, "smart_clipping"))
+    parser.add_argument("--impl", default=os.path.join(ROOT_DIR, "snaxis"))
     parser.add_argument("--quick", action="store_true", help="skip the 500k-point cases")
     parser.add_argument("--sizes", default=None,
                         help="comma-separated point counts (default 10000,50000,100000,500000)")

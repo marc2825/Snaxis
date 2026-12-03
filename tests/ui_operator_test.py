@@ -42,7 +42,7 @@ if ROOT_DIR not in sys.path:
 
 # The add-on under test: the source folder, or a copy Blender installed
 INSTALLED = os.environ.get("SMARTCLIP_UI_MODULE", "").strip()
-smart_clipping = importlib.import_module(INSTALLED or "smart_clipping")
+smart_clipping = importlib.import_module(INSTALLED or "snaxis")
 for _name in ("detector", "keymap", "ops", "utils"):
     importlib.import_module(f"{smart_clipping.__name__}.{_name}")
 

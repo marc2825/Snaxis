@@ -39,7 +39,7 @@ def _module_arg():
 
 
 INSTALLED = _module_arg()            # None: the source folder
-PACKAGE = INSTALLED or "smart_clipping"
+PACKAGE = INSTALLED or "snaxis"
 
 
 def _sub(name):

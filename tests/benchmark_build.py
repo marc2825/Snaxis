@@ -41,8 +41,8 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-import smart_clipping  # noqa: E402
-from smart_clipping import detector  # noqa: E402
+import snaxis as smart_clipping  # noqa: E402
+from snaxis import detector  # noqa: E402
 
 SUBDIV_LEVELS = 2
 # Estimate of the memory one evaluated vertex costs while the scene exists and

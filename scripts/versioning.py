@@ -3,7 +3,7 @@
 
 """
 Single source of truth for the addon version: ``bl_info["version"]`` in
-``smart_clipping/__init__.py``.
+``snaxis/__init__.py``.
 
 Run as a script to verify that every other file quoting the version agrees:
 
@@ -14,7 +14,7 @@ Print the CHANGELOG section of a version (used as GitHub release notes):
   python scripts/versioning.py --notes 1.2.0 [--output dist/RELEASE_NOTES.md]
 
 Checks:
-  - smart_clipping/blender_manifest.toml: ``version`` (the extension's)
+  - snaxis/blender_manifest.toml: ``version`` (the extension's)
   - CHANGELOG.md: newest released entry is ``## [X.Y.Z] - YYYY-MM-DD``
   - CITATION.cff: ``version`` and ``date-released`` match that entry
   - README.md / README.ja.md: the static version badge shows the version
@@ -30,7 +30,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ADDON_DIR = "smart_clipping"
+ADDON_DIR = "snaxis"                   # the add-on's source folder
+# The legacy add-on's module: the folder in its ZIP.  It keeps the name it had
+# as Smart Clipping, so that installing over an older version keeps the
+# preferences Blender stores under it.
+LEGACY_MODULE = "smart_clipping"
 MANIFEST = "blender_manifest.toml"     # the extension manifest, in ADDON_DIR
 
 _README_BADGE = re.compile(r"img\.shields\.io/badge/version-(?P<version>[0-9.]+)-")

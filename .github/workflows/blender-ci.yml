@@ -75,7 +75,7 @@ jobs:
 
       - name: Python Syntax Check
         run: |
-          find smart_clipping tests scripts -name '*.py' -print0 \
+          find snaxis tests scripts -name '*.py' -print0 \
             | xargs -0 python -m py_compile
 
       - name: Run Headless Addon Tests
@@ -184,7 +184,7 @@ jobs:
       - name: Validate with Blender's Extension Tools
         run: |
           set -euxo pipefail
-          blender --command extension validate smart_clipping
+          blender --command extension validate snaxis
           blender --command extension validate "${EXT_ZIP}"
           stage="${RUNNER_TEMP}/stage"
           mkdir -p "${stage}/src" "${stage}/out"

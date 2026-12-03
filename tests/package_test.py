@@ -10,7 +10,8 @@ Usage:
 - Only allowlisted add-on files and the LICENSE go in; anything else that is
   tracked stops the build, and untracked files (caches, local notes, settings)
   never go in.  The manifest goes into the extension only.
-- The legacy ZIP has one top folder, ``smart_clipping/``; the extension ZIP
+- The legacy ZIP has one top folder, ``smart_clipping/`` (the legacy module's
+  name; the sources are in ``snaxis/``); the extension ZIP
   has its files at the root, next to ``blender_manifest.toml``.
 - Both have fixed timestamps and permissions, the sources and LICENSE exactly
   as in the repository, and two builds of the same sources are byte-identical
@@ -57,8 +58,8 @@ def rejects(tracked, fmt=LEGACY) -> bool:
 
 
 def check_lists():
-    sample = ["smart_clipping/__init__.py", "smart_clipping/ops.py",
-              "smart_clipping/blender_manifest.toml", "tests/headless_test_runner.py",
+    sample = ["snaxis/__init__.py", "snaxis/ops.py",
+              "snaxis/blender_manifest.toml", "tests/headless_test_runner.py",
               "README.md"]
     entries = select_entries(sample, LEGACY)
     check("legacy_keeps_sources_and_license",
@@ -70,16 +71,16 @@ def check_lists():
           [name for _src, name in entries] == ["LICENSE", "__init__.py",
                                                "blender_manifest.toml", "ops.py"], str(entries))
     for fmt in (LEGACY, EXTENSION):
-        for stray in ("smart_clipping/notes.txt", "smart_clipping/.env",
-                      "smart_clipping/__pycache__/ops.cpython-311.pyc",
-                      "smart_clipping/.DS_Store", "smart_clipping/settings.toml",
-                      "smart_clipping/sub/blender_manifest.toml"):
+        for stray in ("snaxis/notes.txt", "snaxis/.env",
+                      "snaxis/__pycache__/ops.cpython-311.pyc",
+                      "snaxis/.DS_Store", "snaxis/settings.toml",
+                      "snaxis/sub/blender_manifest.toml"):
             check(f"{fmt}_rejects_tracked:{stray}",
-                  rejects(["smart_clipping/__init__.py", "smart_clipping/blender_manifest.toml",
+                  rejects(["snaxis/__init__.py", "snaxis/blender_manifest.toml",
                            stray], fmt))
         check(f"{fmt}_rejects_empty", rejects(["README.md"], fmt))
-    check("extension_needs_manifest", rejects(["smart_clipping/__init__.py"], EXTENSION))
-    check("unknown_format_refused", rejects(["smart_clipping/__init__.py"], "wheel"))
+    check("extension_needs_manifest", rejects(["snaxis/__init__.py"], EXTENSION))
+    check("unknown_format_refused", rejects(["snaxis/__init__.py"], "wheel"))
 
 
 def check_manifest():
@@ -89,7 +90,7 @@ def check_manifest():
     except ModuleNotFoundError:
         print("[SKIP] manifest_fields (needs Python 3.11+ for tomllib)")
         return
-    text = (ROOT / "smart_clipping" / "blender_manifest.toml").read_text(encoding="utf-8")
+    text = (ROOT / "snaxis" / "blender_manifest.toml").read_text(encoding="utf-8")
     data = tomllib.loads(text)
     check("manifest_version_is_bl_info", read_manifest_version(ROOT) == read_bl_info_version(ROOT))
     check("manifest_id", data.get("id") == "snaxis", str(data.get("id")))
@@ -107,13 +108,14 @@ def check_manifest():
 def check_build(fmt, out, tracked):
     sources = sorted(p for p in tracked if p.endswith(".py"))
     if fmt == LEGACY:
-        expected = sorted(sources + ["smart_clipping/LICENSE"])
-        repo_path = {n: n for n in sources}
+        names = [p.split("/", 1)[1] for p in sources]
+        expected = sorted([f"smart_clipping/{n}" for n in names] + ["smart_clipping/LICENSE"])
+        repo_path = {f"smart_clipping/{n}": f"snaxis/{n}" for n in names}
         license_name = "smart_clipping/LICENSE"
     else:
         names = [p.split("/", 1)[1] for p in sources]
         expected = sorted(names + ["LICENSE", "blender_manifest.toml"])
-        repo_path = {n: f"smart_clipping/{n}" for n in names}
+        repo_path = {n: f"snaxis/{n}" for n in names}
         license_name = "LICENSE"
 
     first = package_addon.build(ROOT, out / f"{fmt}-a", fmt=fmt)
@@ -132,7 +134,7 @@ def check_build(fmt, out, tracked):
     else:
         check("extension_files_at_root", all("/" not in n for n in names))
         check("extension_manifest_unchanged",
-              manifest == (ROOT / "smart_clipping" / "blender_manifest.toml").read_bytes())
+              manifest == (ROOT / "snaxis" / "blender_manifest.toml").read_bytes())
     check(f"{fmt}_license_text", license_ok)
     check(f"{fmt}_sources_unchanged",
           all(data == (ROOT / repo_path[n]).read_bytes() for n, data in code.items()))
@@ -158,9 +160,9 @@ def main() -> int:
     check_manifest()
 
     tracked = package_addon.tracked_files(ROOT)
-    stray_dir = ROOT / "smart_clipping" / "__pycache__"
-    stray_files = [ROOT / "smart_clipping" / "_untracked_note.txt",
-                   ROOT / "smart_clipping" / "_untracked_module.py"]
+    stray_dir = ROOT / "snaxis" / "__pycache__"
+    stray_files = [ROOT / "snaxis" / "_untracked_note.txt",
+                   ROOT / "snaxis" / "_untracked_module.py"]
     made_cache = not stray_dir.exists()
     out = Path(tempfile.mkdtemp(prefix="smartclip-package-test-"))
     try:
@@ -180,7 +182,7 @@ def main() -> int:
         shutil.rmtree(out, ignore_errors=True)
 
     # Nothing the test left behind is tracked or lying around
-    status = subprocess.run(["git", "status", "--porcelain", "--", "smart_clipping"],
+    status = subprocess.run(["git", "status", "--porcelain", "--", "snaxis"],
                             cwd=ROOT, capture_output=True, text=True).stdout
     leftover = [line for line in status.splitlines() if "_untracked" in line]
     check("tree_left_clean", not leftover, "; ".join(leftover))

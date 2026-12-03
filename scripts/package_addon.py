@@ -16,14 +16,14 @@ Package the add-on in both formats, from the same sources:
 
 What goes in is an explicit list, so nothing else can slip in:
 
-  - the files of ``smart_clipping/`` tracked by git whose suffix is in
+  - the files of ``snaxis/`` tracked by git whose suffix is in
     SOURCE_SUFFIXES (untracked files, caches and local settings never go in)
-  - ``smart_clipping/blender_manifest.toml``, in the extension only
+  - ``snaxis/blender_manifest.toml``, in the extension only
   - the repository's LICENSE
   - a tracked file of any other kind stops the build until the lists say
     what to do with it
 
-The version comes from ``bl_info`` in ``smart_clipping/__init__.py``, and the
+The version comes from ``bl_info`` in ``snaxis/__init__.py``, and the
 manifest must say the same.  ``--version`` (e.g. from a release tag) is
 optional and must match it.  Each ZIP gets a ``.sha256`` next to it.
 
@@ -41,10 +41,11 @@ import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from versioning import ADDON_DIR, MANIFEST, read_bl_info_version, read_manifest_version
+from versioning import (ADDON_DIR, LEGACY_MODULE, MANIFEST, read_bl_info_version,
+                        read_manifest_version)
 
 # The ZIPs are named after the product; the legacy add-on's module (the
-# folder in its ZIP) stays ADDON_DIR so that installing over an older version
+# folder in its ZIP) is LEGACY_MODULE, not the source folder, so that installing over an older version
 # keeps the user's preferences.
 PRODUCT = "snaxis"
 LEGACY = "legacy"
@@ -78,7 +79,7 @@ def tracked_files(root: Path) -> "list[str]":
 
 def zip_name(fmt: str, name: str) -> str:
     """Where a file of the add-on (``name``, relative to it) goes in the ZIP."""
-    return f"{ADDON_DIR}/{name}" if fmt == LEGACY else name
+    return f"{LEGACY_MODULE}/{name}" if fmt == LEGACY else name
 
 
 def select_entries(tracked: "list[str]", fmt: str = LEGACY) -> "list[tuple[str, str]]":

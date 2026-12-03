@@ -44,7 +44,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-import smart_clipping  # noqa: E402
+import snaxis as smart_clipping  # noqa: E402
 
 FRAME_SECONDS = 0.12          # time given to Blender to redraw before a screenshot
 UI_SCALE = 1.15               # a little larger, so labels stay readable in the GIF

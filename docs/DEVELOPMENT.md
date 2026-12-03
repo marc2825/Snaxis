@@ -6,15 +6,15 @@ This guide is for working on the add-on itself. For installing and using it, see
 
 | Path | Contents |
 |---|---|
-| `smart_clipping/ops.py` | The modal move operator: what moves, input handling, snapping, the status bar |
-| `smart_clipping/detector.py` | Collecting snap points and searching them: a screen-space grid (default) or a 3D KD-tree (Advanced), which return the same candidates |
-| `smart_clipping/drawing.py` | Viewport overlay: guide lines, markers, labels, the snap distance ring, the mode lines |
-| `smart_clipping/hud.py` | The words shown during a move (labels, mode lines, status bar), kept apart from drawing so they can be tested |
-| `smart_clipping/i18n.py` | Japanese translation of the interface |
-| `smart_clipping/keymap.py` | The add-on's own keymap item (`Shift+F` in the 3D View keymap) |
-| `smart_clipping/prefs.py`, `utils.py` | Preferences, shared helpers, and the move's decisions (the A / S cycles, what Ctrl does) as plain functions |
-| `smart_clipping/__init__.py` | `bl_info`, panels, menu entries, scene properties, registration |
-| `smart_clipping/blender_manifest.toml` | The extension manifest (Blender 4.2+); goes into the extension ZIP only |
+| `snaxis/ops.py` | The modal move operator: what moves, input handling, snapping, the status bar |
+| `snaxis/detector.py` | Collecting snap points and searching them: a screen-space grid (default) or a 3D KD-tree (Advanced), which return the same candidates |
+| `snaxis/drawing.py` | Viewport overlay: guide lines, markers, labels, the snap distance ring, the mode lines |
+| `snaxis/hud.py` | The words shown during a move (labels, mode lines, status bar), kept apart from drawing so they can be tested |
+| `snaxis/i18n.py` | Japanese translation of the interface |
+| `snaxis/keymap.py` | The add-on's own keymap item (`Shift+F` in the 3D View keymap) |
+| `snaxis/prefs.py`, `utils.py` | Preferences, shared helpers, and the move's decisions (the A / S cycles, what Ctrl does) as plain functions |
+| `snaxis/__init__.py` | `bl_info`, panels, menu entries, scene properties, registration |
+| `snaxis/blender_manifest.toml` | The extension manifest (Blender 4.2+); goes into the extension ZIP only |
 | `tests/` | Headless tests, the UI test, and a scene for manual checks |
 | `scripts/` | Version check and release packaging (plain Python 3, no Blender needed) |
 
@@ -67,7 +67,7 @@ blender --python tests/manual_ui_setup.py
 
 ### Translation
 
-`smart_clipping/i18n.py` holds the Japanese messages, keyed by the English text used in the code. Blender looks names, tooltips and enum items up there by itself; text the add-on builds (viewport labels, format strings, reports) goes through `i18n.iface` / `tip` / `rpt`.
+`snaxis/i18n.py` holds the Japanese messages, keyed by the English text used in the code. Blender looks names, tooltips and enum items up there by itself; text the add-on builds (viewport labels, format strings, reports) goes through `i18n.iface` / `tip` / `rpt`.
 
 Registered messages apply to all of Blender, so a word Blender already translates (Snap To, Collection, Confirm, Axis, Off, ...) is not registered: the add-on uses Blender's own translation. The headless case `translations` checks that no message gives one of Blender's a different translation, that format placeholders match, and that every name and tooltip the add-on registers comes out in Japanese. When you add or change a label, add its message there. A long Japanese label is cut off in the sidebar's label column, so check new labels at the default sidebar width.
 
@@ -91,7 +91,7 @@ BLENDER_USER_RESOURCES=/tmp/bl BLENDER_USER_SCRIPTS=/tmp/bl/scripts BLENDER_USER
     --phase after smart_clipping-v2.1.0.zip /tmp/dist/snaxis-vX.Y.Z.zip
 ```
 
-`scripts/package_addon.py` builds both ZIPs from the same files, with an explicit list of what goes in: the files of `smart_clipping/` that git tracks and whose suffix is in `SOURCE_SUFFIXES` (`.py`), plus `LICENSE`, and `smart_clipping/blender_manifest.toml` in the extension only.
+`scripts/package_addon.py` builds both ZIPs from the same files, with an explicit list of what goes in: the files of `snaxis/` that git tracks and whose suffix is in `SOURCE_SUFFIXES` (`.py`), plus `LICENSE`, and `snaxis/blender_manifest.toml` in the extension only.
 
 | ZIP | Layout | For |
 |---|---|---|
@@ -109,7 +109,7 @@ python tests/package_test.py
 Blender's own tools check the manifest and the ZIP (Blender 4.2+):
 
 ```sh
-blender --command extension validate smart_clipping
+blender --command extension validate snaxis
 blender --command extension validate dist/snaxis-vX.Y.Z-extension.zip
 ```
 
@@ -133,7 +133,7 @@ The last line runs every headless case against the installed extension.
 
 ### Benchmark
 
-`tests/benchmark_snap.py` runs every search backend on the same synthetic point clouds (10k to 500k points, uniform and crowded, different scene scales) and reports index build time, query time (median, p95), the cost of the first query after a view change, memory, the share of candidates missed against a brute-force ground truth, and whether the backends return identical lists. It prints a Markdown table at the end and does not pass or fail. `--sizes` picks the point counts, and `--impl` points it at another copy of the package, for example a release exported with `git archive vX.Y.Z smart_clipping`, to compare.
+`tests/benchmark_snap.py` runs every search backend on the same synthetic point clouds (10k to 500k points, uniform and crowded, different scene scales) and reports index build time, query time (median, p95), the cost of the first query after a view change, memory, the share of candidates missed against a brute-force ground truth, and whether the backends return identical lists. It prints a Markdown table at the end and does not pass or fail. `--sizes` picks the point counts, and `--impl` points it at another copy of the package, for example a release exported with `git archive vX.Y.Z snaxis` (the folder is `smart_clipping` in 2.3.0 and earlier), to compare.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tests/benchmark_snap.py -- --quick
@@ -238,7 +238,7 @@ Not checked:
 
 From 2.1.0 the same sources ship in two ZIPs on GitHub Releases ([#38](https://github.com/marc2825/Snaxis/issues/38)): the legacy add-on (`bl_info`, module `smart_clipping`, Blender 4.0+) and the extension (`blender_manifest.toml`, module `bl_ext.<repository>.snaxis`, Blender 4.2+), which is also what goes to extensions.blender.org. [docs/EXTENSIONS.md](EXTENSIONS.md) has the listing text, the check against the platform's rules, and the submission steps.
 
-**Name.** The add-on was called Smart Clipping up to 2.1.0 and is Snaxis from 2.1.1 (the repository moved from `Blender_SmartClip` to `Snaxis`; GitHub redirects the old links). Everything users see says Snaxis: `bl_info` and manifest names, the panel, messages, the docs, the logo, and the ZIPs (`snaxis-vX.Y.Z.zip`, `snaxis-vX.Y.Z-extension.zip`). For compatibility the internal identifiers did not change: the source folder and the legacy add-on's module `smart_clipping` (so that installing over Smart Clipping keeps the preferences and key, `tests/upgrade_settings_test.py`), the operator ids `view3d.smartclip_move` and `smartclip.*` (keymaps and scripts), the Scene properties `smartclip_*` (values saved in `.blend` files), the class and panel names `SMARTCLIP_*`, and the `SMARTCLIP_UI_*` test variables. The extension, not yet on the platform at the rename, took the id `snaxis`; the 2.1.0 extension from GitHub (id `smart_clipping`) is another copy (see below).
+**Name.** The add-on was called Smart Clipping up to 2.1.0 and is Snaxis from 2.1.1 (the repository moved from `Blender_SmartClip` to `Snaxis`; GitHub redirects the old links). Everything users see says Snaxis: `bl_info` and manifest names, the panel, messages, the docs, the logo, and the ZIPs (`snaxis-vX.Y.Z.zip`, `snaxis-vX.Y.Z-extension.zip`). For compatibility the internal identifiers did not change: the legacy add-on's module `smart_clipping`, the folder in its ZIP that `scripts/package_addon.py` names from the source folder `snaxis/` (renamed in the repository only; installing over Smart Clipping keeps the preferences, `tests/upgrade_settings_test.py`), the operator ids `view3d.smartclip_move` and `smartclip.*` (keymaps and scripts), the Scene properties `smartclip_*` (values saved in `.blend` files), the class and panel names `SMARTCLIP_*`, and the `SMARTCLIP_UI_*` test variables. The extension, not yet on the platform at the rename, took the id `snaxis`; the 2.1.0 extension from GitHub (id `smart_clipping`) is another copy (see below).
 
 What differs between the two at run time:
 
@@ -271,11 +271,11 @@ The release ZIPs hold no images or fonts. `assets/` (logo, demo) is part of the 
 
 ## Versions
 
-`bl_info["version"]` in `smart_clipping/__init__.py` is the single source of truth, and the project follows Semantic Versioning.
+`bl_info["version"]` in `snaxis/__init__.py` is the single source of truth, and the project follows Semantic Versioning.
 
 `python scripts/versioning.py` checks that these agree with it:
 
-- `version` in `smart_clipping/blender_manifest.toml`
+- `version` in `snaxis/blender_manifest.toml`
 - the newest released entry in `CHANGELOG.md`
 - `version` and `date-released` in `CITATION.cff`
 - the version badge in `README.md` and `README.ja.md`
@@ -285,7 +285,7 @@ The badges are static (`img.shields.io/badge/...`): the ones that ask the GitHub
 
 ## Releasing
 
-1. Bump `bl_info["version"]` and `version` in `smart_clipping/blender_manifest.toml`, move the changes under a new `## [X.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md`, and update `CITATION.cff`, the README version badges and the bug report template's example version. Run `python scripts/versioning.py`.
+1. Bump `bl_info["version"]` and `version` in `snaxis/blender_manifest.toml`, move the changes under a new `## [X.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md`, and update `CITATION.cff`, the README version badges and the bug report template's example version. Run `python scripts/versioning.py`.
 2. Merge to `main` with CI passing.
 3. Optionally preview the package: `gh workflow run release-addon.yml -f version=X.Y.Z` runs the UI tests and builds both ZIPs, their checksums, and the release notes as a workflow artifact without publishing anything.
 4. Tag the release commit (subject `release: X.Y.Z`; it is the release once tagged, so do not mark it "not tagged yet") and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. The UI tests run first, on Blender 4.0.2 and 5.2.4 with both snap search backends, and against the installed extension on 4.2.23 and 5.2.4; the release is published only when they pass. If one fails for a reason that is not the add-on's (the virtual display), re-run the failed jobs.

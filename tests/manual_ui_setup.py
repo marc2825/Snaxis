@@ -18,7 +18,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-import smart_clipping  # noqa: E402
+import snaxis as smart_clipping  # noqa: E402
 
 
 def ensure_addon_enabled():
@@ -28,9 +28,9 @@ def ensure_addon_enabled():
         except ValueError:
             pass
 
-    if "smart_clipping" not in bpy.context.preferences.addons:
+    if smart_clipping.__name__ not in bpy.context.preferences.addons:
         try:
-            bpy.ops.preferences.addon_enable(module="smart_clipping")
+            bpy.ops.preferences.addon_enable(module=smart_clipping.__name__)
         except Exception:
             pass
 
@@ -87,7 +87,7 @@ def main():
     scene.smartclip_enabled = True
     scene.smartclip_target_scope = "VISIBLE"
 
-    prefs = bpy.context.preferences.addons.get("smart_clipping")
+    prefs = bpy.context.preferences.addons.get(smart_clipping.__name__)
     if prefs:
         prefs = prefs.preferences
         prefs.max_vertex_budget = 50000
