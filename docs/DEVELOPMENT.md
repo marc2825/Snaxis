@@ -95,10 +95,10 @@ BLENDER_USER_RESOURCES=/tmp/bl BLENDER_USER_SCRIPTS=/tmp/bl/scripts BLENDER_USER
 
 | ZIP | Layout | For |
 |---|---|---|
-| `snaxis-vX.Y.Z.zip` | `smart_clipping/` with the sources and `LICENSE`, no manifest | Blender 4.0+ as a legacy add-on (4.2+ installs it as one too) |
+| `snaxis-vX.Y.Z.zip` | An explicit `smart_clipping/` directory entry, with the sources and `LICENSE` inside | Blender 4.0+ as a legacy add-on (4.2+ installs it as one too) |
 | `snaxis-vX.Y.Z-extension.zip` | The sources, `LICENSE` and `blender_manifest.toml` at the root, as `blender --command extension build` lays them out | Blender 4.2+ and extensions.blender.org |
 
-Untracked files (caches, local notes, settings) never go in, and a tracked file of another kind (another `.toml` included) stops the build until the lists cover it. The manifest must have the version of `bl_info`. Each ZIP gets a `.sha256`. `tests/package_test.py` (plain Python, no Blender) checks the lists, the exact contents and layout of both ZIPs, that the sources, `LICENSE` and manifest are the repository's, the SPDX lines, the fixed metadata, that two builds are byte-identical, the checksums, and the manifest rules a build does not check (version, license, a tagline of up to 64 characters without end punctuation or "Blender", no empty values, no permissions):
+Blender uses the legacy ZIP's directory entry to replace the previous installation and remove its Python cache. Untracked files (caches, local notes, settings) never go in, and a tracked file of another kind (another `.toml` included) stops the build until the lists cover it. The manifest must have the version of `bl_info`. Each ZIP gets a `.sha256`. `tests/package_test.py` (plain Python, no Blender) checks the lists, the exact contents and layout of both ZIPs, that the sources, `LICENSE` and manifest are the repository's, the SPDX lines, the fixed metadata, that two builds are byte-identical, the checksums, and the manifest rules a build does not check (version, license, a tagline of up to 64 characters without end punctuation or "Blender", no empty values, no permissions):
 
 ```sh
 python tests/package_test.py
@@ -212,6 +212,10 @@ The workflows get Blender through `.github/scripts/fetch-blender.sh`: the archiv
 ## Tested environments
 
 What was checked for the latest release, and what was not. Update it with each release.
+
+**2.3.1** (2026-12-04)
+
+On Windows with Blender 5.3.0, all 61 headless checks passed from the source folder and both installed packages. The installed extension passed all 103 UI checks with Japanese selected. Both ZIPs passed the 49 packaging checks. Legacy upgrades from 2.1.0 and 2.3.0 removed the old cache and retained preferences across a restart. The extension upgrade from 2.3.0 retained preferences and a customized shortcut.
 
 **2.3.0** (2026-11-28): the Blender Extensions review (own keymap item on Shift+F, no copy check, no legacy handling)
 

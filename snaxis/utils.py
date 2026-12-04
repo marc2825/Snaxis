@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import numpy as np
 from mathutils import Matrix, Vector
 from bpy_extras.view3d_utils import location_3d_to_region_2d, region_2d_to_location_3d
 
@@ -86,22 +87,84 @@ def pixel_world_size(region, rv3d, world_co) -> "float | None":
     return (b - a).length
 
 
-def world_to_location_matrix(obj) -> Matrix:
-    """Return the 3x3 matrix mapping a world-space translation delta to a
-    delta of ``obj.location``.
+def world_to_local_matrix(local_to_world: Matrix) -> Matrix:
+    """Map a world delta to a local delta, dropping collapsed directions."""
+    linear = np.asarray(local_to_world, dtype=np.float64)
+    scales = np.linalg.norm(linear, axis=0)
+    scales[scales == 0.0] = 1.0
+    # Test for dependence between directions independently of their scales.
+    # Use float32 precision because composed Blender matrices can have rounding noise.
+    inverse = np.linalg.pinv(linear / scales, rcond=np.finfo(np.float32).eps)
+    return Matrix(inverse / scales[:, None])
 
-    ``obj.location`` is expressed in the parent space (parent matrix combined
-    with ``matrix_parent_inverse``), not in world space, so writing a world
-    coordinate into it directly makes parented objects jump.
-    """
-    if obj.parent is None:
+
+def _child_of_channels(matrix, rotation_mode, use_rotation, use_scale) -> Matrix:
+    """Filter the rotation and scale channels of a Child Of matrix."""
+    order = "XYZ" if rotation_mode in {"QUATERNION", "AXIS_ANGLE"} else rotation_mode
+    rotation = matrix.to_euler(order)
+    for i, enabled in enumerate(use_rotation):
+        if not enabled:
+            rotation[i] = 0.0
+    scale = [matrix.col[i].length if enabled else 1.0 for i, enabled in enumerate(use_scale)]
+    return rotation.to_matrix() @ Matrix.Diagonal(scale)
+
+
+def _child_of_translation(obj, constraint) -> "Matrix | None":
+    """How a world-space Child Of constraint changes a translation delta."""
+    use_location = [getattr(constraint, f"use_location_{axis}") for axis in "xyz"]
+    identity = Matrix.Identity(3)
+    if not any(use_location):
+        return identity
+    if constraint.owner_space != "WORLD" or constraint.target_space != "WORLD":
+        return None
+
+    target = constraint.target
+    parent = target.matrix_world.to_3x3()
+    rotation_mode = target.rotation_mode
+    if constraint.subtarget:
+        bone = target.pose.bones.get(constraint.subtarget) if target.pose else None
+        if bone is None:
+            return None
+        parent = parent @ bone.matrix.to_3x3()
+        rotation_mode = bone.rotation_mode
+
+    inverse = constraint.inverse_matrix.to_3x3()
+    use_rotation = [getattr(constraint, f"use_rotation_{axis}") for axis in "xyz"]
+    use_scale = [getattr(constraint, f"use_scale_{axis}") for axis in "xyz"]
+    if not all(use_location + use_rotation + use_scale):
+        parent = _child_of_channels(parent, rotation_mode, use_rotation, use_scale)
+        inverse = _child_of_channels(inverse, obj.rotation_mode, use_rotation, use_scale)
+    transform = parent @ inverse
+    for i, enabled in enumerate(use_location):
+        if not enabled:
+            transform[i] = identity[i]
+    # Blender blends the original and constrained positions linearly. The
+    # evaluated orientation alone loses this information at partial Influence.
+    influence = constraint.influence
+    return (1.0 - influence) * identity + influence * transform
+
+
+def world_to_location_matrix(obj) -> Matrix:
+    """Map a world delta to a delta of ``obj.location`` in its parent space."""
+    if obj.parent is not None and obj.parent_type != "OBJECT":
+        # Bone and vertex parenting already contribute to the evaluated matrix.
+        return obj.matrix_basis.to_3x3() @ world_to_local_matrix(obj.matrix_world.to_3x3())
+
+    constraints = [constraint for constraint in obj.constraints
+                   if constraint.type == "CHILD_OF" and constraint.target is not None
+                   and constraint.is_valid and not constraint.mute and constraint.influence > 0]
+    if obj.parent is None and not constraints:
         return Matrix.Identity(3)
-    if obj.parent_type == "OBJECT":
-        parent_space = obj.parent.matrix_world @ obj.matrix_parent_inverse
-    else:
-        # Bone / vertex parents: derive the parent space from the evaluated result.
-        parent_space = obj.matrix_world @ obj.matrix_basis.inverted_safe()
-    return parent_space.to_3x3().inverted_safe()
+    local_to_world = (Matrix.Identity(3) if obj.parent is None else
+                      (obj.parent.matrix_world @ obj.matrix_parent_inverse).to_3x3())
+    for constraint in constraints:
+        transform = _child_of_translation(obj, constraint)
+        if transform is None:
+            # Other constraint spaces and vertex-group targets use the
+            # evaluated basis, as Blender does for the transform tool.
+            return obj.matrix_basis.to_3x3() @ world_to_local_matrix(obj.matrix_world.to_3x3())
+        local_to_world = transform @ local_to_world
+    return world_to_local_matrix(local_to_world)
 
 
 def constraint_axes(mode: "str | None") -> frozenset:

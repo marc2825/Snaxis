@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [2.3.1] - 2026-12-04
+
+### Fixed
+
+- Keep coordinates within the reachable directions when an edited object or its parent has a zero-scale axis.
+- Translate along the requested world-space direction for objects with a Child Of constraint.
+- Skip hidden vertices in Edit Mode when snapping.
+- Build bounding-box snap points from eligible vertices so moving and hidden vertices cannot extend the box.
+- Apply recorded Snap To and Align Only settings only after executing a move with a selection.
+- The legacy ZIP lets Blender replace the old add-on directory and its Python cache on update.
+
 ## [2.3.0] - 2026-11-28
 
 Changes asked for by the Blender Extensions review.

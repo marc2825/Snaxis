@@ -15,6 +15,7 @@ that name instead of the source folder, e.g. the installed extension
 
 import argparse
 import importlib
+import math
 import os
 import sys
 import time
@@ -703,6 +704,47 @@ def case_execute_moves_all_selected():
     assert (unselected.matrix_world.translation - before["Ex_Unselected"]).length < 1e-9
 
 
+def case_execute_zero_scale_parent():
+    _clear_scene()
+    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    parent = _add_cube("Scaled Parent", (0.0, 0.0, 0.0))
+    child = _add_cube("Scaled Child", (1.0, 0.0, 0.0))
+    child.parent = parent
+    parent.rotation_euler.z = 0.7
+    parent.scale = (0.0, 2.0, 1.0)
+    bpy.context.view_layer.update()
+    start = child.matrix_world.translation.copy()
+    rotation = parent.rotation_euler.to_matrix()
+
+    _run_move(rotation @ Vector((1.0, 2.0, 0.0)))
+    bpy.context.view_layer.update()
+
+    assert (child.location - Vector((1.0, 1.0, 0.0))).length < 1e-5, child.location
+    assert (child.matrix_world.translation - start - rotation @ Vector((0, 2, 0))).length < 1e-5
+
+
+def case_execute_child_of():
+    _clear_scene()
+    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    target = _add_cube("Constraint Target", (0.0, 0.0, 0.0))
+    child = _add_cube("Constrained Child", (1.0, 0.0, 0.0))
+    constraint = child.constraints.new("CHILD_OF")
+    constraint.target = target
+    bpy.context.view_layer.update()  # Set the inverse before rotating the target.
+    target.rotation_euler.z = math.pi / 2
+    delta = Vector((1.0, 0.0, 0.0))
+
+    for influence in (1.0, 0.5, 0.0):
+        constraint.influence = influence
+        child.location = (1.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+        start = child.matrix_world.translation.copy()
+        _run_move(delta)
+        bpy.context.view_layer.update()
+        moved = child.matrix_world.translation - start
+        assert (moved - delta).length < 1e-5, (influence, moved)
+
+
 def case_selected_scope_moves_active_only():
     _clear_scene()
     scene = bpy.context.scene
@@ -781,6 +823,22 @@ def case_execute_edit_mode_multi_object():
             still = obj.matrix_world @ bm.verts[1].co - starts[obj.name][1]
             assert (moved - delta).length < 1e-4, (obj.name, moved)
             assert still.length < 1e-6
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_execute_zero_scale_edit():
+    _clear_scene()
+    obj = _add_cube("Zero Scale Edit", (0.0, 0.0, 0.0))
+    obj.scale = (0.0, 2.0, 1e-9)
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(obj, 0)
+        bm = bmesh.from_edit_mesh(obj.data)
+        bm.verts.ensure_lookup_table()
+        start = bm.verts[0].co.copy()
+        _run_move((1.0, 2.0, 1e-9))
+        assert (bm.verts[0].co - start - Vector((0, 1, 1))).length < 1e-5, bm.verts[0].co
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -912,6 +970,50 @@ def case_shared_mesh_moving_vertices_excluded():
     assert all((co - b_v0).length > 1e-5 for co in usable)
     assert all((co - a_v0).length > 1e-5 for co in usable)
     assert len(usable) == 14, len(usable)  # 7 + 7 remaining vertices
+
+
+def case_edit_hidden_vertices_excluded():
+    _clear_scene()
+    obj = _add_cube("Hidden Vertex", (0.0, 0.0, 0.0))
+    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(obj, 0)
+        bm = bmesh.from_edit_mesh(obj.data)
+        bm.verts.ensure_lookup_table()
+        bm.verts[1].hide_set(True)
+        bmesh.update_edit_mesh(obj.data)
+        hidden = obj.matrix_world @ bm.verts[1].co
+        with _temporary_budget(6):
+            result = detector.build_spatial_tree(bpy.context, moving_verts={obj: {0}})
+        assert not result.limit_exceeded
+        assert result.point_count == 6, result.point_count
+        assert all((co - hidden).length > 1e-5 for co in result.points)
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_edit_proxy_excludes_moving_and_hidden_vertices():
+    _clear_scene()
+    obj = _create_grid_object("Edit Proxy", x_verts=10, y_verts=10)
+    _select_only(obj)
+    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(obj, 0)
+        bm = bmesh.from_edit_mesh(obj.data)
+        bm.verts.ensure_lookup_table()
+        bm.verts[0].co.x = 40.0
+        bm.verts[1].co.x = -40.0
+        bm.verts[1].hide_set(True)
+        bmesh.update_edit_mesh(obj.data)
+        with _temporary_budget(9):
+            result = detector.build_spatial_tree(bpy.context, moving_verts={obj: {0}})
+        assert result.limit_exceeded
+        assert result.point_count == 9 and result.is_bounds.all()
+        assert all(abs(co.x) <= 5.0 for co in result.points), result.points
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def case_budget_caps_total_points():
@@ -1943,6 +2045,34 @@ def case_redo_keeps_move_settings():
     assert (b.matrix_world.translation - Vector((3.0, 1.0, 0.0))).length < 1e-6
     assert not scene.smartclip_align_y
 
+    # Scripts can pass final_scope without start_scope. The final scope then
+    # selects the movers just as if it had already been set in the scene.
+    bpy.ops.view3d.smartclip_move(offset=(0.0, 0.0, 1.0), final_scope="SELECTED")
+    bpy.context.view_layer.update()
+    assert (a.matrix_world.translation - Vector((1.0, 1.0, 1.0))).length < 1e-6
+    assert (b.matrix_world.translation - Vector((3.0, 1.0, 0.0))).length < 1e-6
+    assert scene.smartclip_target_scope == "SELECTED"
+
+
+def case_cancelled_execute_keeps_scene_settings():
+    _clear_scene()
+    _add_cube("Empty Selection", (0.0, 0.0, 0.0))
+    scene = bpy.context.scene
+    scene.smartclip_target_scope = "VISIBLE"
+    scene.smartclip_align_x = scene.smartclip_align_y = scene.smartclip_align_z = False
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        bpy.ops.mesh.select_all(action="DESELECT")
+        result = bpy.ops.view3d.smartclip_move(offset=(1, 0, 0), start_scope="VISIBLE",
+                                              final_scope="SELF", final_align=(True, True, True))
+        assert result == {"CANCELLED"}, result
+        assert scene.smartclip_target_scope == "VISIBLE"
+        assert not any((scene.smartclip_align_x, scene.smartclip_align_y, scene.smartclip_align_z))
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+        scene.smartclip_target_scope = "VISIBLE"
+        scene.smartclip_align_x = scene.smartclip_align_y = scene.smartclip_align_z = False
+
 
 def case_poll_without_active_object():
     _clear_scene()
@@ -1973,13 +2103,18 @@ CASES = {
     "object_mode_excludes_movers": case_object_mode_excludes_movers_and_children,
     "evaluated_mesh_targets": case_evaluated_mesh_targets,
     "execute_moves_all_selected": case_execute_moves_all_selected,
+    "execute_zero_scale_parent": case_execute_zero_scale_parent,
+    "execute_child_of": case_execute_child_of,
     "selected_scope_moves_active_only": case_selected_scope_moves_active_only,
     "execute_edit_multi_object": case_execute_edit_mode_multi_object,
+    "execute_zero_scale_edit": case_execute_zero_scale_edit,
     "pixel_world_size": case_pixel_world_size,
     "keymap_independent_of_scene": case_keymap_independent_of_scene_enable,
     "keymap_own_item_only": case_keymap_own_item_only,
     "moving_verts_no_budget": case_moving_vertices_do_not_use_budget,
     "shared_mesh_moving_excluded": case_shared_mesh_moving_vertices_excluded,
+    "edit_hidden_vertices_excluded": case_edit_hidden_vertices_excluded,
+    "edit_proxy_uses_eligible_vertices": case_edit_proxy_excludes_moving_and_hidden_vertices,
     "budget_caps_total_points": case_budget_caps_total_points,
     "budget_sampling_covers_mesh": case_budget_sampling_covers_mesh,
     "ranking_scale_independent": case_ranking_independent_of_scene_scale,
@@ -2009,6 +2144,7 @@ CASES = {
     "translations": case_translations,
     "poll_without_active_object": case_poll_without_active_object,
     "redo_keeps_move_settings": case_redo_keeps_move_settings,
+    "cancelled_execute_keeps_scene_settings": case_cancelled_execute_keeps_scene_settings,
 }
 
 

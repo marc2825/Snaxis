@@ -283,11 +283,16 @@ def _to_world(local, matrix) -> np.ndarray:
     return local.astype(np.float64) @ m[:3, :3].T + m[:3, 3]
 
 
-def _proxy_coords(source) -> np.ndarray:
-    m = np.array(source.matrix_world, dtype=np.float64)
-    corners = np.array([tuple(c) for c in source.bound_box], dtype=np.float64)
-    world = corners @ m[:3, :3].T + m[:3, 3]
-    return np.vstack([world, m[:3, 3]])
+def _proxy_coords(source, local=None) -> np.ndarray:
+    """Bounding-box corners and origin, using eligible coordinates if supplied."""
+    if local is None:
+        corners = np.array(source.bound_box, dtype=np.float64)
+    else:
+        low, high = local.min(axis=0), local.max(axis=0)
+        corners = np.array([(x, y, z) for x in (low[0], high[0])
+                            for y in (low[1], high[1]) for z in (low[2], high[2])])
+    matrix = source.matrix_world
+    return np.vstack([_to_world(corners, matrix), matrix.translation])
 
 
 def _may_have_points(obj) -> bool:
@@ -381,7 +386,10 @@ def _collect_snap_points(context, active_obj, moving_verts, exclude_objects, vie
         chunk_bounds.append(np.full(len(coords), bounds, dtype=bool))
 
     for pos, obj in enumerate(candidates):
-        if remaining <= 0:
+        moving = moving_by_data.get(obj.data.as_pointer())
+        edited = obj.mode == "EDIT"
+        use_edit_mesh = edited or moving is not None
+        if remaining <= 0 and not use_edit_mesh:
             # The budget is used up (possibly exactly, by the objects before):
             # whatever this object has is left out, so the limit counts as
             # reached.  An empty mesh without modifiers has nothing to lose.
@@ -389,8 +397,7 @@ def _collect_snap_points(context, active_obj, moving_verts, exclude_objects, vie
                 over_budget = True
                 skipped_objects.append(obj.name)
             continue
-        moving = moving_by_data.get(obj.data.as_pointer())
-        if obj.mode == "EDIT" or moving is not None:
+        if use_edit_mesh:
             # The edit mesh, so indices match the moving vertex indices
             source, mesh, owns_mesh = obj, obj.data, False
         else:
@@ -399,11 +406,18 @@ def _collect_snap_points(context, active_obj, moving_verts, exclude_objects, vie
         try:
             local = _local_coords(mesh)
             keep = np.isfinite(local).all(axis=1)
+            if edited:
+                hidden = np.empty(len(local), dtype=bool)
+                mesh.vertices.foreach_get("hide", hidden)
+                keep &= ~hidden
             if moving:
                 keep[[i for i in moving if 0 <= i < len(local)]] = False
-            if not keep.all():
+            filtered = not keep.all()
+            if filtered:
                 local = local[keep]
             count = len(local)
+            if not count:
+                continue
             obj_names.append(obj.name)
 
             fits = count <= remaining and (not over_budget or count <= PROXY_POINTS)
@@ -419,7 +433,7 @@ def _collect_snap_points(context, active_obj, moving_verts, exclude_objects, vie
                 obj_names.pop()
                 skipped_objects.append(obj.name)
                 continue
-            add(_proxy_coords(source), True)
+            add(_proxy_coords(source, local if use_edit_mesh or filtered else None), True)
             remaining -= PROXY_POINTS
             sample = 0
             if first_overflow:
