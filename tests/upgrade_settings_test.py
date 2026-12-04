@@ -1,170 +1,152 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""
-Install a new legacy ZIP over an older one the way a user updates, and check
-that the user's preferences survive the update and a restart of Blender.
+"""Check the documented switch from 2.3.1 to 3.x.
 
-The legacy add-on keeps its module name (``smart_clipping``) across versions,
-including the rename from Smart Clipping to Snaxis, and Blender keeps the
-add-on preferences under that name.  Users restart Blender after updating:
-the add-on does not reload an older version's modules itself.
+Run with disposable BLENDER_USER_RESOURCES, BLENDER_USER_SCRIPTS,
+BLENDER_USER_CONFIG and, for extensions, BLENDER_USER_EXTENSIONS.
 
-Usage (disposable user folders; run both phases with the same folders, the
-second one without --factory-startup so that it loads what the first saved):
+  blender --background --factory-startup --python-exit-code 1 \
+    --python tests/upgrade_settings_test.py -- --phase before OLD.zip NEW.zip
+  blender --background --python-exit-code 1 \
+    --python tests/upgrade_settings_test.py -- --phase after OLD.zip NEW.zip
 
-  BLENDER_USER_RESOURCES=/tmp/bl BLENDER_USER_SCRIPTS=/tmp/bl/scripts \\
-  BLENDER_USER_CONFIG=/tmp/bl/config \\
-    blender --background --factory-startup --python tests/upgrade_settings_test.py -- \\
-      --phase before OLD.zip NEW.zip
-  (same variables) blender --background --python tests/upgrade_settings_test.py -- \\
-      --phase after OLD.zip NEW.zip
-
-before: installs and enables OLD.zip, changes every preference both versions
-  have and turns its shortcut off, saves, installs NEW.zip over it (as Install from Disk does), saves.
-after: the add-on is enabled at start-up as the new version, with those
-  preferences as they were changed, and its own Shift+F item in the 3D View
-  keymap, on even though the old version's shortcut was turned off (Use
-  Shortcut, up to 2.2.0) - the docs tell users so.
-
-Exit code 0 = every check passed.
+Use the same user folders for both phases. Pass --format extension with two
+extension ZIPs to test an update in the same local extension repository.
 """
 
+import argparse
 import os
 import re
 import sys
-import traceback
 from pathlib import Path
 
 import bpy
 
-MODULE = "smart_clipping"
-MOVE = "view3d.smartclip_move"
-# A value other than the default for every preference both versions have
-CUSTOM_PREFS = {
-    "snap_behavior": "PULL",
-    "snap_distance_px": 23,
-    "max_vertex_budget": 12345,
-    "search_backend": "KDTREE",
-    "color_guide": (0.1, 0.2, 0.3, 0.4),
-    "color_snap": (0.5, 0.6, 0.7, 0.8),
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from extension_install_test import (  # noqa: E402
+    CUSTOM_PREFS,
+    EXTENSION,
+    MOVE,
+    expected_custom,
+    install as install_extension,
+    prefs_values,
+    user_item,
+)
 
-_checked = []
-_failures = []
-
-
-def check(name, cond, detail=""):
-    print(f"[{'PASS' if cond else 'FAIL'}] {name} {detail}".rstrip(), flush=True)
-    _checked.append(name)
-    if not cond:
-        _failures.append(name)
+LEGACY_2 = "smart_clipping"
+LEGACY_3 = "snaxis"
+SCENE_FILE = "before-snaxis-3.blend"
 
 
-def prefs():
-    addon = bpy.context.preferences.addons.get(MODULE)
-    return addon.preferences if addon else None
+def check(condition, name, detail=""):
+    if not condition:
+        raise AssertionError(f"{name} {detail}".rstrip())
+    print(f"[PASS] {name} {detail}".rstrip(), flush=True)
 
 
-def values(p):
-    out = {}
-    for name in CUSTOM_PREFS:
-        value = getattr(p, name)
-        out[name] = (tuple(round(v, 4) for v in value)
-                     if hasattr(value, "__len__") and not isinstance(value, str) else value)
-    return out
+def install_legacy(zip_path):
+    return bpy.ops.preferences.addon_install(filepath=str(zip_path))
 
 
-def expected():
-    return {k: tuple(round(v, 4) for v in val) if isinstance(val, tuple) else val
-            for k, val in CUSTOM_PREFS.items()}
-
-
-def bl_info():
-    module = sys.modules.get(MODULE)
-    return getattr(module, "bl_info", {}) if module else {}
-
-
-def addon_items():
-    kc = bpy.context.window_manager.keyconfigs.addon
-    found = []
-    for km in (kc.keymaps if kc else ()):
-        found += [(km.name, k.type, k.shift, k.active) for k in km.keymap_items
-                  if k.idname == MOVE]
-    return found
-
-
-def phase_before(old_zip, new_zip):
-    bpy.ops.preferences.addon_install(filepath=old_zip)
-    bpy.ops.preferences.addon_enable(module=MODULE)
-    p = prefs()
-    check("old_version_enabled", p is not None, str(bl_info().get("name")))
-    if p is None:
-        return
-    old_version = bl_info().get("version")
+def phase_before(args, blend):
+    if args.format == "legacy":
+        old_module = LEGACY_2
+        install_legacy(args.old_zip)
+        bpy.ops.preferences.addon_enable(module=old_module)
+    else:
+        old_module = EXTENSION
+        install_extension(str(args.old_zip))
+    check(old_module in bpy.context.preferences.addons, "old_addon_enabled")
+    module = sys.modules[old_module]
+    prefs = bpy.context.preferences.addons[old_module].preferences
     for name, value in CUSTOM_PREFS.items():
-        setattr(p, name, value)
-    check("old_settings_changed", values(p) == expected(), str(values(p)))
-    # Use Shortcut (up to 2.2.0) turned off: it does not carry over (#41)
-    if hasattr(p, "hotkeys_enabled"):
-        p.hotkeys_enabled = False
+        setattr(prefs, name, value)
+    check(prefs_values(prefs) == expected_custom(), "old_preferences_changed")
+    keyconfigs = bpy.context.window_manager.keyconfigs
+    keyconfigs.update()
+    _km, kmi = module.keymap.user_item()
+    kmi.type = "J"
+    kmi.shift = False
+    kmi.active = False
+    keyconfigs.update()
+    _km, kmi = module.keymap.user_item()
+    check(kmi.type == "J" and not kmi.active, "old_shortcut_changed")
     bpy.ops.wm.save_userpref()
 
-    # A marker in the old module directory also checks replacement when Python
-    # happens to invalidate the old bytecode on its own (a size or mtime change).
-    old_module = Path(bpy.utils.user_resource("SCRIPTS", path="addons")) / MODULE
-    old_cache = old_module / "__pycache__" / "snaxis-upgrade-test"
-    old_cache.parent.mkdir(exist_ok=True)
-    old_cache.write_bytes(b"")
-    # Update in place, as Install from Disk over the old version does
-    bpy.ops.preferences.addon_install(filepath=new_zip, overwrite=True)
-    check("old_cache_removed", not old_cache.exists())
-    check("still_enabled_after_install", prefs() is not None)
+    scene = bpy.context.scene
+    target = bpy.data.collections.new("Snaxis 2 snap target")
+    scene.collection.children.link(target)
+    scene.smartclip_enabled = False
+    scene.smartclip_target_scope = "COLLECTION"
+    scene.smartclip_target_collection = target
+    scene.smartclip_align_x = True
+    check(bpy.ops.wm.save_as_mainfile(filepath=str(blend)) == {"FINISHED"}, "old_scene_saved")
+
+    if args.format == "legacy":
+        old_file = Path(module.__file__)
+        bpy.ops.preferences.addon_disable(module=old_module)
+        check(install_legacy(args.new_zip) == {"FINISHED"}, "new_zip_installed")
+        check(old_file.is_file(), "old_legacy_files_are_separate")
+        bpy.ops.preferences.addon_enable(module=LEGACY_3)
+    else:
+        check(install_extension(str(args.new_zip)) == {"FINISHED"}, "new_zip_installed")
     bpy.ops.wm.save_userpref()
-    print(f"[upgrade:test] installed over {old_version}", flush=True)
 
 
-def phase_after(_old_zip, new_zip):
-    p = prefs()
-    check("enabled_after_restart", p is not None)
-    if p is None:
-        return
-    info = bl_info()
-    match = re.search(r"-v(\d+\.\d+\.\d+)\.zip$", new_zip)
-    version = ".".join(str(v) for v in info.get("version", ()))
-    check("new_version_loaded", match is not None and match.group(1) == version,
-          f"{info.get('name')} {version}")
-    check("preferences_kept", values(p) == expected(), str(values(p)))
-    # The new item is on, also when the old version's shortcut was off (#41)
-    check("own_keymap_item_on", addon_items() == [("3D View", "F", True, True)],
-          str(addon_items()))
-    check("registered", hasattr(bpy.types, "SMARTCLIP_PT_panel")
-          and "smartclip_enabled" in bpy.types.Scene.bl_rna.properties)
+def phase_after(args, blend):
+    module_name = LEGACY_3 if args.format == "legacy" else EXTENSION
+    check(module_name in bpy.context.preferences.addons, "new_addon_enabled_after_restart")
+    check(LEGACY_2 not in bpy.context.preferences.addons, "old_legacy_addon_disabled")
+    module = sys.modules[module_name]
+    expected_version = re.search(r"-v(\d+\.\d+\.\d+)(?:-extension)?\.zip$",
+                                 args.new_zip.name).group(1)
+    if args.format == "legacy":
+        version = ".".join(map(str, module.bl_info["version"]))
+    else:
+        manifest = Path(module.__file__).with_name("blender_manifest.toml").read_text(encoding="utf-8")
+        version = re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
+    check(version == expected_version, "new_version_loaded", version)
+
+    prefs = bpy.context.preferences.addons[module_name].preferences
+    if args.format == "legacy":
+        check(not any(prefs.is_property_set(name) for name in CUSTOM_PREFS), "new_legacy_preferences_default")
+    else:
+        check(prefs_values(prefs) == expected_custom(), "extension_preferences_preserved")
+    _km, kmi = user_item()
+    check(kmi is not None and (kmi.idname, kmi.type, kmi.shift, kmi.active)
+          == (MOVE, "F", True, True), "new_shortcut_default")
+    check("smartclip_enabled" not in bpy.types.Scene.bl_rna.properties, "old_scene_property_unregistered")
+
+    check(bpy.ops.wm.open_mainfile(filepath=str(blend)) == {"FINISHED"}, "old_scene_opened")
+    scene = bpy.context.scene
+    check("Snaxis 2 snap target" in scene.collection.children, "old_collection_present")
+    check(scene.snaxis_enabled and scene.snaxis_target_scope == "VISIBLE"
+          and scene.snaxis_target_collection is None and not scene.snaxis_align_x,
+          "new_scene_settings_default")
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    parser.add_argument("--phase", choices=("before", "after"), required=True)
+    parser.add_argument("--format", choices=("legacy", "extension"), default="legacy")
+    parser.add_argument("old_zip", type=Path)
+    parser.add_argument("new_zip", type=Path)
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if len(argv) != 4 or argv[0] != "--phase" or argv[1] not in ("before", "after"):
-        print("usage: ... --python tests/upgrade_settings_test.py -- "
-              "--phase before|after OLD.zip NEW.zip")
-        return 2
-    if not all(os.environ.get(v) for v in ("BLENDER_USER_RESOURCES", "BLENDER_USER_CONFIG",
-                                           "BLENDER_USER_SCRIPTS")):
-        print("refusing to run: set BLENDER_USER_RESOURCES / _CONFIG / _SCRIPTS to a "
-              "disposable folder so the real user folders are not touched")
-        return 2
-    phase, old_zip, new_zip = argv[1], os.path.abspath(argv[2]), os.path.abspath(argv[3])
-    (phase_before if phase == "before" else phase_after)(old_zip, new_zip)
-    print(f"[upgrade:test] {phase}: passed={len(_checked) - len(_failures)} "
-          f"failed={len(_failures)}", flush=True)
-    return 1 if _failures or not _checked else 0
+    args = parser.parse_args(argv)
+    args.old_zip = args.old_zip.resolve()
+    args.new_zip = args.new_zip.resolve()
+
+    variables = ["BLENDER_USER_RESOURCES", "BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS"]
+    if args.format == "extension":
+        variables.append("BLENDER_USER_EXTENSIONS")
+    if not all(os.environ.get(name) for name in variables):
+        parser.error("set the Blender user folders to disposable directories")
+
+    blend = Path(os.environ["BLENDER_USER_RESOURCES"]) / SCENE_FILE
+    (phase_before if args.phase == "before" else phase_after)(args, blend)
+    print(f"[upgrade:test] {args.format} {args.phase} passed", flush=True)
 
 
 if __name__ == "__main__":
-    try:
-        code = main()
-    except Exception:
-        traceback.print_exc()
-        code = 1
-    sys.stdout.flush()
-    os._exit(code)
+    main()

@@ -41,7 +41,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-import snaxis as smart_clipping  # noqa: E402
+import snaxis  # noqa: E402
 from snaxis import detector  # noqa: E402
 
 SUBDIV_LEVELS = 2
@@ -122,7 +122,7 @@ def main() -> int:
                               f"{available / 2**30:.1f} GiB available")
         return _report(result, args.output)
 
-    smart_clipping.register()
+    snaxis.register()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
 
@@ -144,7 +144,7 @@ def main() -> int:
 
     bpy.context.view_layer.objects.active = active
     active.select_set(True)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
 
     class _Prefs:
         max_vertex_budget = args.budget

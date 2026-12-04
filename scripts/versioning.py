@@ -31,10 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON_DIR = "snaxis"                   # the add-on's source folder
-# The legacy add-on's module: the folder in its ZIP.  It keeps the name it had
-# as Smart Clipping, so that installing over an older version keeps the
-# preferences Blender stores under it.
-LEGACY_MODULE = "smart_clipping"
+# Blender stores legacy add-on preferences under the folder name in the ZIP.
+LEGACY_MODULE = "snaxis"
 MANIFEST = "blender_manifest.toml"     # the extension manifest, in ADDON_DIR
 
 _README_BADGE = re.compile(r"img\.shields\.io/badge/version-(?P<version>[0-9.]+)-")

@@ -9,15 +9,15 @@ real mouse / keyboard input is ignored while it runs.
 Usage:
   blender --factory-startup --enable-event-simulate --python tests/ui_operator_test.py
 
-Set SMARTCLIP_UI_SCREENSHOT_DIR to save screenshots of the overlays
+Set SNAXIS_UI_SCREENSHOT_DIR to save screenshots of the overlays
 (constraint.png, snap.png, align.png) for visual inspection,
-SMARTCLIP_UI_STEP to wait longer between simulated events on slow (software)
-OpenGL, SMARTCLIP_UI_BACKEND=KDTREE to run the checks with the experimental
+SNAXIS_UI_STEP to wait longer between simulated events on slow (software)
+OpenGL, SNAXIS_UI_BACKEND=KDTREE to run the checks with the experimental
 KD-tree snap search instead of the default screen-space grid,
-SMARTCLIP_UI_LANGUAGE=ja_JP to run them with the interface in Japanese,
-SMARTCLIP_UI_SCALE=2 to run them at a larger interface scale (as on HiDPI
-displays), SMARTCLIP_UI_THEME=light to use Blender's light theme, and
-SMARTCLIP_UI_MODULE=NAME to test the add-on already enabled under that module
+SNAXIS_UI_LANGUAGE=ja_JP to run them with the interface in Japanese,
+SNAXIS_UI_SCALE=2 to run them at a larger interface scale (as on HiDPI
+displays), SNAXIS_UI_THEME=light to use Blender's light theme, and
+SNAXIS_UI_MODULE=NAME to test the add-on already enabled under that module
 name (the installed extension, bl_ext.user_default.snaxis) instead of
 the source folder.
 
@@ -41,35 +41,35 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 # The add-on under test: the source folder, or a copy Blender installed
-INSTALLED = os.environ.get("SMARTCLIP_UI_MODULE", "").strip()
-smart_clipping = importlib.import_module(INSTALLED or "snaxis")
+INSTALLED = os.environ.get("SNAXIS_UI_MODULE", "").strip()
+snaxis = importlib.import_module(INSTALLED or "snaxis")
 for _name in ("detector", "keymap", "ops", "utils"):
-    importlib.import_module(f"{smart_clipping.__name__}.{_name}")
+    importlib.import_module(f"{snaxis.__name__}.{_name}")
 
 # Seconds between simulated events.  Software OpenGL on a virtual display
-# redraws slowly, so CI sets SMARTCLIP_UI_STEP higher.
-STEP = float(os.environ.get("SMARTCLIP_UI_STEP", "0.15"))
-# Snap search backend (smart_clipping.utils.SEARCH_BACKENDS); empty = default.
-BACKEND = os.environ.get("SMARTCLIP_UI_BACKEND", "").strip().upper()
+# redraws slowly, so CI sets SNAXIS_UI_STEP higher.
+STEP = float(os.environ.get("SNAXIS_UI_STEP", "0.15"))
+# Snap search backend (snaxis.utils.SEARCH_BACKENDS); empty = default.
+BACKEND = os.environ.get("SNAXIS_UI_BACKEND", "").strip().upper()
 # Interface language, e.g. ja_JP; empty = Blender's default (English).
-LANGUAGE = os.environ.get("SMARTCLIP_UI_LANGUAGE", "").strip()
+LANGUAGE = os.environ.get("SNAXIS_UI_LANGUAGE", "").strip()
 # Interface scale (Preferences > Interface > Resolution Scale); empty = 1.
-UI_SCALE = os.environ.get("SMARTCLIP_UI_SCALE", "").strip()
+UI_SCALE = os.environ.get("SNAXIS_UI_SCALE", "").strip()
 # "light" = Blender's light theme preset; empty = the default (dark) theme.
-THEME = os.environ.get("SMARTCLIP_UI_THEME", "").strip().lower()
+THEME = os.environ.get("SNAXIS_UI_THEME", "").strip().lower()
 
 _results = []
 _TEE = None
 
 
-class SMARTCLIP_TEST_OT_probe(bpy.types.Operator):
+class SNAXIS_TEST_OT_probe(bpy.types.Operator):
     """Records that a key press reached the keymap item after Snaxis's."""
-    bl_idname = "smartclip_test.probe"
+    bl_idname = "snaxis_test.probe"
     bl_label = "Snaxis Test Probe"
     calls = 0
 
     def invoke(self, _context, _event):
-        SMARTCLIP_TEST_OT_probe.calls += 1
+        SNAXIS_TEST_OT_probe.calls += 1
         return {"FINISHED"}
 
 
@@ -110,7 +110,7 @@ class _MoveSpy:
         self._original = None
 
     def __enter__(self):
-        cls = smart_clipping.ops.SMARTCLIP_OT_modal_move
+        cls = snaxis.ops.SNAXIS_OT_modal_move
         self._original = cls._handle_event
         original = self._original
         spy = self
@@ -123,7 +123,7 @@ class _MoveSpy:
         return self
 
     def __exit__(self, *exc):
-        smart_clipping.ops.SMARTCLIP_OT_modal_move._handle_event = self._original
+        snaxis.ops.SNAXIS_OT_modal_move._handle_event = self._original
         return False
 
     def state(self):
@@ -141,7 +141,7 @@ class _EventLog:
         self._original = None
 
     def __enter__(self):
-        cls = smart_clipping.ops.SMARTCLIP_OT_modal_move
+        cls = snaxis.ops.SNAXIS_OT_modal_move
         self._original = cls._handle_event
         log = self.events
         original = self._original
@@ -155,7 +155,7 @@ class _EventLog:
         return self
 
     def __exit__(self, *exc):
-        smart_clipping.ops.SMARTCLIP_OT_modal_move._handle_event = self._original
+        snaxis.ops.SNAXIS_OT_modal_move._handle_event = self._original
         return False
 
 
@@ -169,7 +169,7 @@ def _view3d():
 
 
 def _running():
-    return bool(smart_clipping.ops._running_moves)
+    return bool(snaxis.ops._running_moves)
 
 
 def _status_bar_taken():
@@ -185,7 +185,7 @@ def _show_sidebar(area):
     The sidebar opens on its Item tab, which scripts cannot switch, so the
     panels are registered again in that tab, with the sub-panel open.
     """
-    panel, limits = smart_clipping.SMARTCLIP_PT_panel, smart_clipping.SMARTCLIP_PT_limits
+    panel, limits = snaxis.SNAXIS_PT_panel, snaxis.SNAXIS_PT_limits
     bpy.utils.unregister_class(limits)
     bpy.utils.unregister_class(panel)
     panel.bl_category = limits.bl_category = "Item"
@@ -235,8 +235,8 @@ def _steps():
           f"scale {UI_SCALE or 1}, theme {THEME or 'default'}",
           flush=True)
     scene = bpy.context.scene
-    scene.smartclip_enabled = True
-    scene.smartclip_target_scope = "SELF"  # Object Mode + SELF = no snap targets
+    scene.snaxis_enabled = True
+    scene.snaxis_target_scope = "SELF"  # Object Mode + SELF = no snap targets
 
     _parent, child, target = _setup_scene()
     bpy.context.view_layer.update()
@@ -268,7 +268,7 @@ def _steps():
     def world():
         return child.matrix_world.translation.copy()
 
-    shot_dir = os.environ.get("SMARTCLIP_UI_SCREENSHOT_DIR")
+    shot_dir = os.environ.get("SNAXIS_UI_SCREENSHOT_DIR")
 
     def screenshot(name):
         if shot_dir:
@@ -353,7 +353,7 @@ def _steps():
     ops_done = bpy.context.window_manager.operators
     last = ops_done[-1] if len(ops_done) else None
     check("redo_offset_recorded",
-          last is not None and last.bl_idname == "VIEW3D_OT_smartclip_move"
+          last is not None and last.bl_idname == "VIEW3D_OT_snaxis_move"
           and (Vector(last.properties.offset) - delta).length < 1e-4,
           f"{last.bl_idname if last else None}")
 
@@ -379,24 +379,24 @@ def _steps():
     # (snap_rule runs on every mouse move, whether or not there is anything
     # to snap to)
     mark = len(_TEE.captured)
-    original_rule = smart_clipping.ops.snap_rule
+    original_rule = snaxis.ops.snap_rule
 
     def failing_rule(*_args, **_kwargs):
         raise RuntimeError("injected failure")
 
-    smart_clipping.ops.snap_rule = failing_rule
+    snaxis.ops.snap_rule = failing_rule
     try:
         yield from start_modal("error")
         ev("MOUSEMOVE", "NOTHING", dx=40, dy=10)
         yield STEP
     finally:
-        smart_clipping.ops.snap_rule = original_rule
+        snaxis.ops.snap_rule = original_rule
     injected = "".join(_TEE.captured[mark:])
     del _TEE.captured[mark:]
     check("error_reported", "injected failure" in injected)
     check("error_restores_position", (world() - start_world).length < 1e-6)
-    check("error_removes_draw_handlers", not smart_clipping.ops._live_draw_handles,
-          str(len(smart_clipping.ops._live_draw_handles)))
+    check("error_removes_draw_handlers", not snaxis.ops._live_draw_handles,
+          str(len(snaxis.ops._live_draw_handles)))
     # The error report pops up under the cursor and takes the next key press
     ev("MOUSEMOVE", "NOTHING", dx=200, dy=150)
     ev("ESC", "PRESS")
@@ -417,7 +417,7 @@ def _steps():
                     if user_kc.keymaps.get(name)
                     for k in user_kc.keymaps[name].keymap_items
                     if k.active and k.type == "F" and k.shift and not (k.ctrl or k.alt or k.oskey)
-                    and k.idname not in ("view3d.smartclip_move", "smartclip_test.probe")})
+                    and k.idname not in ("view3d.snaxis_move", "snaxis_test.probe")})
     check("default_key_free_in_blender", not taken, str(taken))
 
     # Scene setting off: the shared keymap item stays, poll() refuses, and the
@@ -426,25 +426,25 @@ def _steps():
     order = [k.idname for k in user_kc.keymaps["3D View"].keymap_items
              if k.type == "F" and k.shift and not k.ctrl]
     check("probe_follows_snaxis",
-          order[:2] == ["view3d.smartclip_move", "smartclip_test.probe"], str(order))
+          order[:2] == ["view3d.snaxis_move", "snaxis_test.probe"], str(order))
     try:
-        SMARTCLIP_TEST_OT_probe.calls = 0
+        SNAXIS_TEST_OT_probe.calls = 0
         yield from start_modal("enabled_has_priority")
         ev("ESC", "PRESS")
         yield STEP
-        check("enabled_takes_precedence", SMARTCLIP_TEST_OT_probe.calls == 0)
+        check("enabled_takes_precedence", SNAXIS_TEST_OT_probe.calls == 0)
 
-        scene.smartclip_enabled = False
+        scene.snaxis_enabled = False
         ev("F", "PRESS", shift=True)
         ev("F", "RELEASE", shift=True)
         yield STEP
         check("disabled_does_not_start", not _running())
-        check("disabled_falls_through", SMARTCLIP_TEST_OT_probe.calls == 1,
-              str(SMARTCLIP_TEST_OT_probe.calls))
+        check("disabled_falls_through", SNAXIS_TEST_OT_probe.calls == 1,
+              str(SNAXIS_TEST_OT_probe.calls))
         check("disabled_keeps_keymap_item",
-              all(kmi.active for _km, kmi in smart_clipping._addon_keymaps))
+              all(kmi.active for _km, kmi in snaxis._addon_keymaps))
     finally:
-        scene.smartclip_enabled = True
+        scene.snaxis_enabled = True
     yield STEP
 
     # 3b. Every selected object moves by the same world delta
@@ -513,7 +513,7 @@ def _steps():
     ev("LEFTMOUSE", "PRESS")
     ev("LEFTMOUSE", "RELEASE")
     yield STEP
-    check("settings_only_confirm_kept", scene.smartclip_align_x and not _running()
+    check("settings_only_confirm_kept", scene.snaxis_align_x and not _running()
           and (world() - start_world).length < 1e-9)
     with bpy.context.temp_override(window=win, area=area, region=region):
         bpy.ops.ed.undo()
@@ -521,18 +521,18 @@ def _steps():
     child = bpy.data.objects["UI_Child"]
     target = bpy.data.objects["UI_Target"]
     scene = bpy.context.scene
-    check("settings_only_undo", not scene.smartclip_align_x
+    check("settings_only_undo", not scene.snaxis_align_x
           and (world() - start_world).length < 1e-6,
-          f"align X {scene.smartclip_align_x}, off by {(world() - start_world).length:.4f}")
+          f"align X {scene.snaxis_align_x}, off by {(world() - start_world).length:.4f}")
     with bpy.context.temp_override(window=win, area=area, region=region):
         bpy.ops.ed.redo()
     yield STEP
     child = bpy.data.objects["UI_Child"]
     target = bpy.data.objects["UI_Target"]
     scene = bpy.context.scene
-    check("settings_only_redo", scene.smartclip_align_x
+    check("settings_only_redo", scene.snaxis_align_x
           and (world() - start_world).length < 1e-9)
-    scene.smartclip_align_x = False
+    scene.snaxis_align_x = False
     yield STEP
 
     # Numpad views work mid-move and the selection does not jump
@@ -608,13 +608,13 @@ def _steps():
 
     # 4. Snap Exactly: a few pixels off a vertex lands exactly on it, no
     #    button needed; holding Ctrl moves freely; RMB cancels
-    scene.smartclip_target_scope = "VISIBLE"
+    scene.snaxis_target_scope = "VISIBLE"
     vertex = target.matrix_world @ target.data.vertices[0].co
     to_vertex = px(vertex) - px(start_world)
     yield from start_modal("snap")
-    build = smart_clipping.ops.last_build(scene)
+    build = snaxis.ops.last_build(scene)
     check("snap:search_backend",
-          build is not None and build.backend == (BACKEND or smart_clipping.utils.SEARCH_GRID),
+          build is not None and build.backend == (BACKEND or snaxis.utils.SEARCH_GRID),
           repr(build))
     near = dict(dx=round(to_vertex.x) + 3, dy=round(to_vertex.y) - 2)
     ev("MOUSEMOVE", "NOTHING", **near)
@@ -654,7 +654,7 @@ def _steps():
         ev("MOUSEMOVE", "NOTHING", **near)
         yield STEP
         check("reachable_vertex_snapped",
-              spy.state() == smart_clipping.utils.STATE_SNAPPED
+              spy.state() == snaxis.utils.STATE_SNAPPED
               and (world() - vertex).length < 1e-4, f"state {spy.state()}")
         ev("ESC", "PRESS")
         yield STEP
@@ -695,12 +695,12 @@ def _steps():
         yield STEP
         pos = world()
         check("x_constraint_projects_vertex",
-              spy.state() == smart_clipping.utils.STATE_PROJECTED
+              spy.state() == snaxis.utils.STATE_PROJECTED
               and abs(pos.x - off_axis.x) < 1e-4
               and abs(pos.y - start_world.y) < 1e-5 and abs(pos.z - start_world.z) < 1e-5,
               f"state {unconstrained} -> {spy.state()}, at {tuple(round(v, 4) for v in pos)}")
         check("off_axis_vertex_snapped_before_constraint",
-              unconstrained == smart_clipping.utils.STATE_SNAPPED, str(unconstrained))
+              unconstrained == snaxis.utils.STATE_SNAPPED, str(unconstrained))
         screenshot("projected.png")
         ev("RIGHTMOUSE", "PRESS")
         ev("RIGHTMOUSE", "RELEASE")
@@ -728,7 +728,7 @@ def _steps():
         yield STEP
     locked_pos = world()
     check("location_lock_projected",
-          state == smart_clipping.utils.STATE_PROJECTED
+          state == snaxis.utils.STATE_PROJECTED
           and abs(pos.z - start_world.z) < 1e-5
           and abs(pos.x - above.x) < 1e-4 and abs(pos.y - above.y) < 1e-4,
           f"state {state}, at {tuple(round(v, 4) for v in pos)}")
@@ -766,7 +766,7 @@ def _steps():
         yield STEP
         pos = world()
         check("limit_location_projected",
-              spy.state() == smart_clipping.utils.STATE_PROJECTED
+              spy.state() == snaxis.utils.STATE_PROJECTED
               and abs(pos.x - limit.min_x) < 1e-4,
               f"state {spy.state()}, at {tuple(round(v, 4) for v in pos)}")
         ev("ESC", "PRESS")
@@ -789,13 +789,13 @@ def _steps():
     ev("MOUSEMOVE", "NOTHING", dx=40, dy=25)
     yield STEP
     check("a_cycles_align_only",
-          (scene.smartclip_align_x, scene.smartclip_align_y, scene.smartclip_align_z)
+          (scene.snaxis_align_x, scene.snaxis_align_y, scene.snaxis_align_z)
           == (False, True, False))
     screenshot("align.png")
     ev("ESC", "PRESS")
     yield STEP
     check("esc_restores_align_only",
-          not (scene.smartclip_align_x or scene.smartclip_align_y or scene.smartclip_align_z))
+          not (scene.snaxis_align_x or scene.snaxis_align_y or scene.snaxis_align_z))
     yield from start_modal("align_key_confirm")
     ev("A", "PRESS")
     ev("A", "RELEASE")
@@ -804,8 +804,8 @@ def _steps():
     ev("LEFTMOUSE", "PRESS")
     ev("LEFTMOUSE", "RELEASE")
     yield STEP
-    check("confirm_keeps_align_only", scene.smartclip_align_x and not scene.smartclip_align_y)
-    scene.smartclip_align_x = False
+    check("confirm_keeps_align_only", scene.snaxis_align_x and not scene.snaxis_align_y)
+    scene.snaxis_align_x = False
     child.location = start_loc
     bpy.context.view_layer.update()
     yield STEP
@@ -814,18 +814,18 @@ def _steps():
     coll = bpy.data.collections.new("UI_Snap_Collection")
     scene.collection.children.link(coll)
     coll.objects.link(target)
-    scene.smartclip_target_collection = coll
+    scene.snaxis_target_collection = coll
     yield from start_modal("snap_to_key")
     ev("S", "PRESS")
     ev("S", "RELEASE")
     ev("MOUSEMOVE", "NOTHING", dx=20)
     yield STEP
-    build = smart_clipping.ops.last_build(scene)
-    check("s_cycles_snap_to", scene.smartclip_target_scope == "COLLECTION"
+    build = snaxis.ops.last_build(scene)
+    check("s_cycles_snap_to", scene.snaxis_target_scope == "COLLECTION"
           and build is not None and build.points == len(target.data.vertices), repr(build))
     ev("ESC", "PRESS")
     yield STEP
-    check("esc_restores_snap_to", scene.smartclip_target_scope == "VISIBLE")
+    check("esc_restores_snap_to", scene.snaxis_target_scope == "VISIBLE")
 
     # Switching back to a Snap To used in this move reuses its snap points
     with _MoveSpy() as spy:
@@ -839,7 +839,7 @@ def _steps():
             ev("S", "PRESS")
             ev("S", "RELEASE")
             yield STEP
-            seen.append(scene.smartclip_target_scope)
+            seen.append(scene.snaxis_target_scope)
             if seen[-1] == "VISIBLE":
                 break
         check("s_back_reuses_snap_points",
@@ -849,8 +849,8 @@ def _steps():
         yield STEP
 
     # Snap Distance: the interface scale, PageUp / PageDown and Alt+Wheel
-    utils = smart_clipping.utils
-    prefs = smart_clipping.prefs.get_addon_prefs(bpy.context)
+    utils = snaxis.utils
+    prefs = snaxis.prefs.get_addon_prefs(bpy.context)
     base = prefs.snap_distance_px if prefs is not None else utils.DEFAULT_SNAP_DISTANCE_PX
     scale = bpy.context.preferences.system.ui_scale
     up = utils.step_snap_distance(base, 1)
@@ -915,13 +915,13 @@ def _steps():
     bpy.context.view_layer.update()
     yield STEP
 
-    scene.smartclip_target_collection = None
+    scene.snaxis_target_collection = None
     bpy.data.collections.remove(coll)
     bpy.context.view_layer.update()
     yield STEP
 
     # 5. Edit Mode: move one vertex, ESC restores it
-    scene.smartclip_target_scope = "SELF"
+    scene.snaxis_target_scope = "SELF"
     with bpy.context.temp_override(window=win, area=area, region=region):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="DESELECT")
@@ -964,7 +964,7 @@ def _steps():
     with bpy.context.temp_override(window=win, area=area, region=region):
         bpy.ops.object.mode_set(mode="OBJECT")
     yield STEP
-    check("no_leftover_draw_handlers", not smart_clipping.ops._live_draw_handles)
+    check("no_leftover_draw_handlers", not snaxis.ops._live_draw_handles)
 
     # Loading a file mid-move cancels the operator and removes its handlers
     yield from start_modal("file_load")
@@ -973,8 +973,8 @@ def _steps():
     with bpy.context.temp_override(window=win):
         bpy.ops.wm.read_homefile()
     yield 0.5
-    check("file_load_removes_draw_handlers", not smart_clipping.ops._live_draw_handles,
-          str(len(smart_clipping.ops._live_draw_handles)))
+    check("file_load_removes_draw_handlers", not snaxis.ops._live_draw_handles,
+          str(len(snaxis.ops._live_draw_handles)))
 
     # Disabling the add-on mid-move puts the selection back and cleans up
     # (Blender drops the modal handler without calling cancel()).  The file
@@ -994,19 +994,19 @@ def _steps():
     ev("MOUSEMOVE", "NOTHING", dx=90)
     yield STEP
     moved = (cube.matrix_world.translation - cube_start).length
-    smart_clipping.unregister()
+    snaxis.unregister()
     yield STEP
     check("unregister_restores_selection",
           moved > 1e-3 and (cube.matrix_world.translation - cube_start).length < 1e-6,
           f"moved {moved:.3f}")
-    check("unregister_removes_draw_handlers", not smart_clipping.ops._live_draw_handles)
+    check("unregister_removes_draw_handlers", not snaxis.ops._live_draw_handles)
     # The dropped handler can linger as a None entry until the next event.
     ev("MOUSEMOVE", "NOTHING", dx=20)
     ev("LEFTMOUSE", "PRESS")
     ev("LEFTMOUSE", "RELEASE")
     yield STEP
     leftover = [m for m in getattr(bpy.context.window, "modal_operators", [])
-                if m is None or m.bl_idname == "VIEW3D_OT_smartclip_move"]
+                if m is None or m.bl_idname == "VIEW3D_OT_snaxis_move"]
     check("unregister_ends_modal", not leftover, str(leftover))
     check("unregister_leaves_selection_alone",
           (cube.matrix_world.translation - cube_start).length < 1e-6)
@@ -1019,9 +1019,9 @@ def main():
     if INSTALLED:
         if INSTALLED not in bpy.context.preferences.addons:
             raise SystemExit(f"{INSTALLED} is not enabled in this Blender")
-    elif not hasattr(bpy.types.Scene, "smartclip_target_scope"):
-        smart_clipping.register()
-    print(f"[ui:test] add-on: {smart_clipping.__name__} "
+    elif not hasattr(bpy.types.Scene, "snaxis_target_scope"):
+        snaxis.register()
+    print(f"[ui:test] add-on: {snaxis.__name__} "
           f"({'installed' if INSTALLED else 'source folder'}), Blender {bpy.app.version_string}",
           flush=True)
     if LANGUAGE:
@@ -1033,7 +1033,7 @@ def main():
         bpy.context.preferences.view.ui_scale = float(UI_SCALE)
     if THEME:
         if THEME != "light":
-            raise SystemExit(f"SMARTCLIP_UI_THEME must be 'light', not {THEME!r}")
+            raise SystemExit(f"SNAXIS_UI_THEME must be 'light', not {THEME!r}")
         presets = bpy.utils.preset_paths("interface_theme")
         light = next((os.path.join(d, f) for d in presets for f in os.listdir(d)
                       if f.lower().startswith("blender_light")), None)
@@ -1044,22 +1044,22 @@ def main():
     if BACKEND:
         # Registered by path, the add-on has no stored preferences: hand the
         # snap point collection the requested backend directly.
-        if BACKEND not in smart_clipping.utils.SEARCH_BACKENDS:
-            raise SystemExit(f"SMARTCLIP_UI_BACKEND must be one of "
-                             f"{smart_clipping.utils.SEARCH_BACKENDS}, not {BACKEND!r}")
+        if BACKEND not in snaxis.utils.SEARCH_BACKENDS:
+            raise SystemExit(f"SNAXIS_UI_BACKEND must be one of "
+                             f"{snaxis.utils.SEARCH_BACKENDS}, not {BACKEND!r}")
         if INSTALLED:
             bpy.context.preferences.addons[INSTALLED].preferences.search_backend = BACKEND
         else:
-            prefs = SimpleNamespace(max_vertex_budget=smart_clipping.utils.DEFAULT_VERTEX_BUDGET,
+            prefs = SimpleNamespace(max_vertex_budget=snaxis.utils.DEFAULT_VERTEX_BUDGET,
                                     search_backend=BACKEND)
-            smart_clipping.detector.get_addon_prefs = lambda _ctx: prefs
-    bpy.utils.register_class(SMARTCLIP_TEST_OT_probe)
+            snaxis.detector.get_addon_prefs = lambda _ctx: prefs
+    bpy.utils.register_class(SNAXIS_TEST_OT_probe)
     # In the same keymap as the add-on's item, so the key press reaches it
     # when Snaxis's poll() refuses.  Blender merges add-on items into the user
     # keymap in reverse order: head=True puts it after Snaxis's item there.
     km = bpy.context.window_manager.keyconfigs.addon.keymaps.new(
         name="3D View", space_type="VIEW_3D")
-    km.keymap_items.new("smartclip_test.probe", type="F", value="PRESS", shift=True, head=True)
+    km.keymap_items.new("snaxis_test.probe", type="F", value="PRESS", shift=True, head=True)
 
     steps = _steps()
 

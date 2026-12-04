@@ -93,7 +93,7 @@ jobs:
         run: |
           {
             echo "### Headless, Blender ${BLENDER_VERSION}"
-            grep -h '^\[smartclip:test\] summary' "${RUNNER_TEMP}/headless.log" || echo "No summary."
+            grep -h '^\[snaxis:test\] summary' "${RUNNER_TEMP}/headless.log" || echo "No summary."
             grep -h -E '^\[(FAIL|SKIP)\]' "${RUNNER_TEMP}/headless.log" | sed 's/^/- /' || true
           } >> "${GITHUB_STEP_SUMMARY}"
 
@@ -111,27 +111,24 @@ jobs:
             blender --background --factory-startup --python-exit-code 1 \
               --python tests/install_zip_test.py -- "${RUNNER_TEMP}/dist/snaxis-v${version}.zip"
 
-      # Updating from the last release named Smart Clipping (2.1.0, the file
-      # users have) keeps the preferences and a changed key across a restart:
-      # the legacy add-on's module name did not change with the rename
-      - name: Install the Legacy ZIP over 2.1.0, Keeping Settings
+      - name: Switch from the 2.3.1 Legacy Add-on
         shell: bash
         run: |
           set -euxo pipefail
-          base=https://github.com/marc2825/Snaxis/releases/download/v2.1.0
+          base=https://github.com/marc2825/Snaxis/releases/download/v2.3.1
           cd "${RUNNER_TEMP}"
-          curl -fsSL --retry 3 -O "${base}/smart_clipping-v2.1.0.zip" -O "${base}/smart_clipping-v2.1.0.sha256"
-          sha256sum -c smart_clipping-v2.1.0.sha256
+          curl -fsSL --retry 3 -O "${base}/snaxis-v2.3.1.zip" -O "${base}/snaxis-v2.3.1.sha256"
+          sha256sum -c snaxis-v2.3.1.sha256
           cd "${GITHUB_WORKSPACE}"
           user="${RUNNER_TEMP}/blender-user-settings"
           export BLENDER_USER_RESOURCES="${user}" BLENDER_USER_SCRIPTS="${user}/scripts" \
                  BLENDER_USER_CONFIG="${user}/config"
           blender --background --factory-startup --python-exit-code 1 \
             --python tests/upgrade_settings_test.py -- --phase before \
-              "${RUNNER_TEMP}/smart_clipping-v2.1.0.zip" "${LEGACY_ZIP}"
+              "${RUNNER_TEMP}/snaxis-v2.3.1.zip" "${LEGACY_ZIP}"
           blender --background --python-exit-code 1 \
             --python tests/upgrade_settings_test.py -- --phase after \
-              "${RUNNER_TEMP}/smart_clipping-v2.1.0.zip" "${LEGACY_ZIP}"
+              "${RUNNER_TEMP}/snaxis-v2.3.1.zip" "${LEGACY_ZIP}"
 
   # The extension ZIP on the Blender versions that install extensions: the
   # oldest (4.2 LTS), the current LTS and the latest release.
@@ -192,7 +189,7 @@ jobs:
           blender --command extension build --source-dir "${stage}/src" --output-dir "${stage}/out"
           diff <(unzip -Z1 "${EXT_ZIP}" | sort) <(unzip -Z1 "${stage}"/out/*.zip | sort)
 
-      - name: Install, Restart and Coexist with the Legacy Add-on
+      - name: Install and Restart the Extension
         run: |
           set -euxo pipefail
           user="${RUNNER_TEMP}/blender-user"
@@ -211,12 +208,30 @@ jobs:
             --python tests/headless_test_runner.py -- --module bl_ext.user_default.snaxis \
             2>&1 | tee -a "${log}"
 
+      - name: Update the 2.3.1 Extension
+        run: |
+          set -euxo pipefail
+          base=https://github.com/marc2825/Snaxis/releases/download/v2.3.1
+          cd "${RUNNER_TEMP}"
+          curl -fsSL --retry 3 -O "${base}/snaxis-v2.3.1-extension.zip" \
+            -O "${base}/snaxis-v2.3.1-extension.sha256"
+          sha256sum -c snaxis-v2.3.1-extension.sha256
+          cd "${GITHUB_WORKSPACE}"
+          user="${RUNNER_TEMP}/blender-user-settings"
+          export BLENDER_USER_RESOURCES="${user}" BLENDER_USER_SCRIPTS="${user}/scripts" \
+                 BLENDER_USER_CONFIG="${user}/config" BLENDER_USER_EXTENSIONS="${user}/extensions"
+          old="${RUNNER_TEMP}/snaxis-v2.3.1-extension.zip"
+          blender --background --factory-startup --python-exit-code 1 \
+            --python tests/upgrade_settings_test.py -- --format extension --phase before "${old}" "${EXT_ZIP}"
+          blender --background --python-exit-code 1 \
+            --python tests/upgrade_settings_test.py -- --format extension --phase after "${old}" "${EXT_ZIP}"
+
       - name: Summarize
         if: always()
         run: |
           {
             echo "### Extension, Blender ${BLENDER_VERSION}"
-            grep -h -E '^\[(extension:test\]|smartclip:test\] summary)' "${RUNNER_TEMP}/extension.log" \
+            grep -h -E '^\[(extension:test\]|snaxis:test\] summary)' "${RUNNER_TEMP}/extension.log" \
               || echo "No summary."
             grep -h -E '^\[(FAIL|SKIP)\]' "${RUNNER_TEMP}/extension.log" | sed 's/^/- /' || true
           } >> "${GITHUB_STEP_SUMMARY}"

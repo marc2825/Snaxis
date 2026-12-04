@@ -17,7 +17,7 @@ to whatever else is bound to it.
 
 import bpy
 
-MOVE_IDNAME = "view3d.smartclip_move"
+MOVE_IDNAME = "view3d.snaxis_move"
 KEYMAP_NAME = "3D View"
 KEYMAP_SPACE = "VIEW_3D"
 DEFAULT_KEY = {"type": "F", "value": "PRESS", "shift": True}

@@ -10,7 +10,7 @@ Usage:
 - Only allowlisted add-on files and the LICENSE go in; anything else that is
   tracked stops the build, and untracked files (caches, local notes, settings)
   never go in.  The manifest goes into the extension only.
-- The legacy ZIP has one top folder, ``smart_clipping/`` (the legacy module's
+- The legacy ZIP has one top folder, ``snaxis/`` (the legacy module's
   name; the sources are in ``snaxis/``); the extension ZIP
   has its files at the root, next to ``blender_manifest.toml``.
 - Both have fixed timestamps and permissions, the sources and LICENSE exactly
@@ -63,9 +63,9 @@ def check_lists():
               "README.md"]
     entries = select_entries(sample, LEGACY)
     check("legacy_keeps_sources_and_license",
-          [name for _src, name in entries] == ["smart_clipping/LICENSE",
-                                               "smart_clipping/__init__.py",
-                                               "smart_clipping/ops.py"], str(entries))
+          [name for _src, name in entries] == ["snaxis/LICENSE",
+                                               "snaxis/__init__.py",
+                                               "snaxis/ops.py"], str(entries))
     entries = select_entries(sample, EXTENSION)
     check("extension_keeps_sources_manifest_and_license",
           [name for _src, name in entries] == ["LICENSE", "__init__.py",
@@ -109,10 +109,10 @@ def check_build(fmt, out, tracked):
     sources = sorted(p for p in tracked if p.endswith(".py"))
     if fmt == LEGACY:
         names = [p.split("/", 1)[1] for p in sources]
-        expected = sorted([f"smart_clipping/{n}" for n in names]
-                          + ["smart_clipping/", "smart_clipping/LICENSE"])
-        repo_path = {f"smart_clipping/{n}": f"snaxis/{n}" for n in names}
-        license_name = "smart_clipping/LICENSE"
+        expected = sorted([f"snaxis/{n}" for n in names]
+                          + ["snaxis/", "snaxis/LICENSE"])
+        repo_path = {f"snaxis/{n}": f"snaxis/{n}" for n in names}
+        license_name = "snaxis/LICENSE"
     else:
         names = [p.split("/", 1)[1] for p in sources]
         expected = sorted(names + ["LICENSE", "blender_manifest.toml"])
@@ -130,7 +130,7 @@ def check_build(fmt, out, tracked):
     check(f"{fmt}_zip_contents_exact", names == expected,
           f"extra {sorted(set(names) - set(expected))}, missing {sorted(set(expected) - set(names))}")
     if fmt == LEGACY:
-        check("legacy_one_top_folder", {n.split("/", 1)[0] for n in names} == {"smart_clipping"})
+        check("legacy_one_top_folder", {n.split("/", 1)[0] for n in names} == {"snaxis"})
         check("legacy_has_no_manifest", not any(n.endswith("blender_manifest.toml") for n in names))
     else:
         check("extension_files_at_root", all("/" not in n for n in names))
@@ -166,7 +166,7 @@ def main() -> int:
     stray_files = [ROOT / "snaxis" / "_untracked_note.txt",
                    ROOT / "snaxis" / "_untracked_module.py"]
     made_cache = not stray_dir.exists()
-    out = Path(tempfile.mkdtemp(prefix="smartclip-package-test-"))
+    out = Path(tempfile.mkdtemp(prefix="snaxis-package-test-"))
     try:
         # Untracked files lying around must not end up in the ZIPs
         for path in stray_files:

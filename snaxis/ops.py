@@ -321,7 +321,7 @@ def gather_movers(context, scope=None):
 
     selected = list(context.selected_editable_objects)
     if not scope:
-        scope = getattr(context.scene, "smartclip_target_scope", None)
+        scope = getattr(context.scene, "snaxis_target_scope", None)
     snaps_to_selection = scope == "SELECTED"
     active_editable = active is not None and active in list(context.editable_objects)
     if active_editable and (snaps_to_selection or not selected):
@@ -399,8 +399,8 @@ def last_build(scene) -> "BuildSummary | None":
         return None
 
 
-_SETTING_PROPS = ("smartclip_target_scope", "smartclip_align_x", "smartclip_align_y",
-                  "smartclip_align_z")
+_SETTING_PROPS = ("snaxis_target_scope", "snaxis_align_x", "snaxis_align_y",
+                  "snaxis_align_z")
 
 
 def _read_settings(scene) -> tuple:
@@ -415,7 +415,7 @@ def _write_settings(scene, values):
 
 def _align_axes(scene) -> frozenset:
     return frozenset(axis for axis in ("X", "Y", "Z")
-                     if getattr(scene, f"smartclip_align_{axis.lower()}", False))
+                     if getattr(scene, f"snaxis_align_{axis.lower()}", False))
 
 
 def _tag_redraw_view3d(context):
@@ -510,8 +510,8 @@ def _poll_fail(cls, message) -> bool:
     return False
 
 
-class SMARTCLIP_OT_modal_move(bpy.types.Operator):
-    bl_idname = "view3d.smartclip_move"
+class SNAXIS_OT_modal_move(bpy.types.Operator):
+    bl_idname = "view3d.snaxis_move"
     bl_label = "Move with Guides"
     bl_description = "Move the selection with guide lines that snap to nearby vertices"
     bl_options = {"REGISTER", "UNDO", "BLOCKING"}
@@ -536,7 +536,7 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         scene = context.scene
-        if not getattr(scene, "smartclip_enabled", False):
+        if not getattr(scene, "snaxis_enabled", False):
             return _poll_fail(cls, "Snaxis is turned off for this scene")
         obj = context.active_object
         if obj is None:
@@ -668,8 +668,8 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
                 self.offset = (self.applied_world - self._start_world if moved
                                else Vector((0.0, 0.0, 0.0)))
                 self.start_scope = self._settings_at_start[0]
-                self.final_scope = scene.smartclip_target_scope
-                self.final_align = tuple(getattr(scene, f"smartclip_align_{a}")
+                self.final_scope = scene.snaxis_target_scope
+                self.final_align = tuple(getattr(scene, f"snaxis_align_{a}")
                                          for a in ("x", "y", "z"))
             self._finish(context)
             # Nothing moved and nothing changed: no undo step and no redo
@@ -791,8 +791,8 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
         every event), so the points of a Snap To used before are kept.
         """
         scene = context.scene
-        collection = scene.smartclip_target_collection
-        key = (scene.smartclip_target_scope,
+        collection = scene.snaxis_target_collection
+        key = (scene.snaxis_target_scope,
                collection.as_pointer() if collection is not None else 0)
         if key not in self._builds:
             if self._is_edit:
@@ -815,8 +815,8 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
             self._empty_reason = None
         else:
             self._empty_reason = hud.empty_reason(
-                scene.smartclip_target_scope, self._is_edit,
-                scene.smartclip_target_collection is not None)
+                scene.snaxis_target_scope, self._is_edit,
+                scene.snaxis_target_collection is not None)
 
     def _restore_settings(self, context):
         if self._settings_at_start is None:
@@ -856,7 +856,7 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
         scene = context.scene
         axes = next_align_axes(_align_axes(scene))
         for axis in ("X", "Y", "Z"):
-            prop = f"smartclip_align_{axis.lower()}"
+            prop = f"snaxis_align_{axis.lower()}"
             if getattr(scene, prop) != (axis in axes):
                 setattr(scene, prop, axis in axes)
         _tag_redraw_view3d(context)
@@ -871,10 +871,10 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
                 obj.type == "MESH" and obj.as_pointer() not in moving
                 and not _has_moving_ancestor(obj, moving)
                 for obj in context.selected_objects)
-        scope = next_scope(scene.smartclip_target_scope, self._is_edit,
-                           scene.smartclip_target_collection is not None, has_other_selected)
-        if scope != scene.smartclip_target_scope:
-            scene.smartclip_target_scope = scope
+        scope = next_scope(scene.snaxis_target_scope, self._is_edit,
+                           scene.snaxis_target_collection is not None, has_other_selected)
+        if scope != scene.snaxis_target_scope:
+            scene.snaxis_target_scope = scope
             self._rebuild(context)
         _tag_redraw_view3d(context)
 
@@ -1057,7 +1057,7 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
                                               self.constraint_mode)
         else:
             self.moved_label = ""
-        self.mode_runs = hud.mode_lines(scene.smartclip_target_scope, self.align_axes,
+        self.mode_runs = hud.mode_lines(scene.snaxis_target_scope, self.align_axes,
                                         self.align_blocked, self.constraint_mode,
                                         self._empty_reason, self.limit_exceeded,
                                         self.snap_distance if self.snap_distance_changed

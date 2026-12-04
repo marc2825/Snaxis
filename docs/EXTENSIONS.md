@@ -51,7 +51,7 @@ Settings: Sidebar (`N`) > Tool > Snaxis, and the add-on preferences.
 
 - The shortcut is `Shift+F` in the 3D Viewport, a key Blender leaves free there; change or turn it off in the add-on preferences.
 - Snap points are mesh vertices, with modifiers. In very large scenes their number is capped (Snap Point Limit, 50,000 by default): distant objects are thinned out and the panel says so.
-- Do not enable it together with the legacy add-on version from GitHub (also when it is still named Smart Clipping): turn that one off first.
+- Disable any copy installed from GitHub before enabling a copy from Blender Extensions. Reapply the add-on preferences and check the shortcut after switching repositories or ZIP formats.
 
 Documentation, source code and issue tracker: https://github.com/marc2825/Snaxis
 ```
@@ -72,6 +72,13 @@ For 2.3.0 (after the review):
 ```markdown
 - The shortcut is now Shift+F, the add-on's own item in the 3D View keymap (it no longer takes over Shift+G in Blender's Object Mode and Mesh keymaps). Nothing of the old shortcut carries over: a changed key is back to Shift+F, and a turned-off shortcut is on again.
 - The add-on registers only its own things: no check for another installed copy, no keymap changes beyond its own item, no handling of older versions.
+```
+
+For 3.0.0:
+
+```markdown
+- Blender operators, panel IDs and scene properties use Snaxis identifiers.
+- When moving from a 2.x GitHub install, check the shortcut and set the Snaxis settings in existing .blend files again. The GitHub repository has the upgrade steps.
 ```
 
 ## Media

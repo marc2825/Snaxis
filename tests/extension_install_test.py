@@ -24,7 +24,7 @@ reload: checks the extension came back enabled with the saved preferences and
   key, then switches it off (nothing left registered) and on, uninstalls it,
   and installs it again.  It ends with the extension enabled on default
   preferences and key, saved, for the headless suite and the UI test to run
-  against (--module / SMARTCLIP_UI_MODULE).
+  against (--module / SNAXIS_UI_MODULE).
 
 Exit code 0 = every check passed.
 """
@@ -39,9 +39,9 @@ import bpy
 PKG_ID = "snaxis"                    # the extension's id
 REPO = "user_default"
 EXTENSION = f"bl_ext.{REPO}.{PKG_ID}"
-MOVE = "view3d.smartclip_move"
-SCENE_PROPS = ("smartclip_enabled", "smartclip_target_scope", "smartclip_target_collection",
-               "smartclip_align_x", "smartclip_align_y", "smartclip_align_z")
+MOVE = "view3d.snaxis_move"
+SCENE_PROPS = ("snaxis_enabled", "snaxis_target_scope", "snaxis_target_collection",
+               "snaxis_align_x", "snaxis_align_y", "snaxis_align_z")
 # A value other than the default for every preference
 CUSTOM_PREFS = {
     "snap_behavior": "PULL",
@@ -91,7 +91,7 @@ def user_item():
 
 def operator_registered():
     try:
-        return bpy.ops.view3d.smartclip_move.get_rna_type() is not None
+        return bpy.ops.view3d.snaxis_move.get_rna_type() is not None
     except (AttributeError, KeyError):
         return False
 
@@ -113,7 +113,7 @@ def translated():
 def registered_state():
     return {
         "operator": operator_registered(),
-        "panels": [n for n in ("SMARTCLIP_PT_panel", "SMARTCLIP_PT_limits") if hasattr(bpy.types, n)],
+        "panels": [n for n in ("SNAXIS_PT_panel", "SNAXIS_PT_limits") if hasattr(bpy.types, n)],
         "scene_props": [p for p in SCENE_PROPS if p in bpy.types.Scene.bl_rna.properties],
         "keymap_items": [(name, k.type, k.shift, k.active) for name, k in addon_items()],
         "translated": translated(),
@@ -188,19 +188,17 @@ def phase_install(ext_zip):
     check("extension_module_loaded", module is not None)
     if module is None:
         return
-    check("no_top_level_module", "smart_clipping" not in sys.modules and PKG_ID not in sys.modules)
+    check("no_top_level_module", PKG_ID not in sys.modules)
     installed_at = os.path.dirname(os.path.abspath(module.__file__))
     check("installed_in_user_repository",
           installed_at.startswith(os.path.abspath(bpy.utils.user_resource("EXTENSIONS"))),
           installed_at)
     check("license_installed", os.path.isfile(os.path.join(installed_at, "LICENSE")))
     check("manifest_installed", os.path.isfile(os.path.join(installed_at, "blender_manifest.toml")))
+    loaded_snaxis = sorted(name for name in sys.modules if PKG_ID in name.split("."))
     check("submodules_in_own_namespace",
-          all(name.startswith(EXTENSION) for name in sys.modules
-              if name.rsplit(".", 1)[-1] in ("ops", "detector", "drawing", "hud", "i18n",
-                                              "keymap", "prefs", "utils")
-              and ("smart_clipping" in name or PKG_ID in name)),
-          str(sorted(n for n in sys.modules if "smart_clipping" in n or PKG_ID in n)))
+          all(name == EXTENSION or name.startswith(f"{EXTENSION}.") for name in loaded_snaxis),
+          str(loaded_snaxis))
     check_registered("extension")
     p = prefs()
     check("extension_preferences", p is not None and p.max_vertex_budget > 0)

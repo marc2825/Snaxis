@@ -9,19 +9,31 @@ From 2.1.0 every release has two ZIPs with the same add-on inside:
 | ZIP | Blender | Installs as |
 |---|---|---|
 | `snaxis-vX.Y.Z-extension.zip` | 4.2 or later | An extension (module `bl_ext.user_default.snaxis` when installed from disk) |
-| `snaxis-vX.Y.Z.zip` | 4.0 or later | A legacy add-on (module `smart_clipping`) |
+| `snaxis-vX.Y.Z.zip` | 4.0 or later | A legacy add-on (module `snaxis`) |
 
 On Blender 4.2 or later, use the extension. Both are installed with **Preferences → Add-ons → Install from Disk** (on 4.2 or later you can also drag the ZIP into Blender); do not unzip them.
 
-**One at a time.** Both register the same tool, panel, scene settings and shortcut, so turn one off (or remove it) before enabling the other; with both on, the second replaces the first's registration, and turning either off leaves the other broken until Blender restarts. The 2.1.0 extension (still named Smart Clipping, id `smart_clipping`) is such another copy: remove it before installing the `snaxis` extension.
+Keep one copy enabled. Two copies can compete for `Shift+F`. Two copies of the same version also register the same operators and panels.
 
 **Moving from the legacy add-on to the extension:**
 
-1. Note your add-on preferences (Snap Behavior, Snap Distance, Snap Point Limit, the colors, Snap Search) and a changed shortcut key. They do not carry over: Blender keeps them per add-on, and the extension starts from the defaults.
-2. In **Preferences → Add-ons**, turn the legacy add-on off and remove it (listed as Snaxis, or Smart Clipping up to 2.1.0).
-3. Install the extension ZIP, enable it, and set the preferences and key again.
+1. Note your add-on preferences (Snap Behavior, Snap Distance, Snap Point Limit, colors, and Snap Search) and shortcut.
+2. In **Preferences → Add-ons**, disable the legacy add-on.
+3. Install and enable the extension ZIP. Reapply your add-on preferences and check the shortcut.
 
-Snap To, its collection and Align Only are saved in each `.blend` file, so they carry over. Moving back works the same way.
+Both 3.x formats read the same Snaxis scene settings from `.blend` files. The same steps apply when switching in the other direction or from a ZIP installed from disk to a copy in another extension repository.
+
+## Updating from 2.x
+
+The 3.0.0 identifiers change how Blender finds Snaxis settings. Take note of your settings before the update.
+
+- The 3.x legacy ZIP installs `snaxis` alongside the old `smart_clipping` add-on. Disable the old add-on before enabling the new one, then reapply your preferences.
+- Installing the `snaxis` extension into the same repository updates it in place and keeps its add-on preferences. If you have the 2.1.0 extension (Smart Clipping, `smart_clipping`), disable it first and reapply your add-on preferences in the new copy.
+- The shortcut starts at `Shift+F`, enabled. Set it again if you used a different key or turned it off.
+- In existing `.blend` files, recheck Enable Snaxis, Snap To, its target collection, and Align Only. The 3.x fields start with their default values.
+- In scripts, use `bpy.ops.view3d.snaxis_move` and `Scene.snaxis_*`.
+
+[Snaxis 2.3.1](https://github.com/marc2825/Snaxis/releases/tag/v2.3.1) is available for projects that still use the 2.x identifiers.
 
 ## Controls
 
@@ -190,7 +202,7 @@ In measurements the Screen-space Grid was faster in almost every case: with 100,
 
 ### The add-on does not appear in the list
 
-- Check that you installed a ZIP from Releases: on Blender 4.0 / 4.1 the one without `-extension` (it contains `smart_clipping/__init__.py`); the extension ZIP needs Blender 4.2 or later.
+- Check that you installed a ZIP from Releases. On Blender 4.0 / 4.1, use the ZIP without `-extension` (it contains `snaxis/__init__.py`). The extension ZIP needs Blender 4.2 or later.
 - Check that Blender is 4.0 or later.
 - After upgrading from 1.1.x or earlier, remove the old version (module `src`).
 

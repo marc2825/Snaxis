@@ -44,16 +44,16 @@ blender --factory-startup --enable-event-simulate --python-exit-code 1 --python 
 ```
 
 - It needs a display, and real mouse and keyboard input is ignored while it runs.
-- Set `SMARTCLIP_UI_SCREENSHOT_DIR` to a folder to save screenshots of the overlays.
-- Set `SMARTCLIP_UI_BACKEND=KDTREE` to run the checks with the KD-tree search instead of the default grid.
-- Set `SMARTCLIP_UI_LANGUAGE=ja_JP` to run them with the interface in Japanese.
-- Set `SMARTCLIP_UI_MODULE=bl_ext.user_default.snaxis` (and the user folders the extension is installed in, without `--factory-startup`) to test the installed extension instead of the source folder.
-- Set `SMARTCLIP_UI_SCALE=2` to run them at a larger interface scale (as on HiDPI displays), and `SMARTCLIP_UI_THEME=light` to use Blender's light theme; look at the screenshots for these.
+- Set `SNAXIS_UI_SCREENSHOT_DIR` to a folder to save screenshots of the overlays.
+- Set `SNAXIS_UI_BACKEND=KDTREE` to run the checks with the KD-tree search instead of the default grid.
+- Set `SNAXIS_UI_LANGUAGE=ja_JP` to run them with the interface in Japanese.
+- Set `SNAXIS_UI_MODULE=bl_ext.user_default.snaxis` (and the user folders the extension is installed in, without `--factory-startup`) to test the installed extension instead of the source folder.
+- Set `SNAXIS_UI_SCALE=2` to run them at a larger interface scale (as on HiDPI displays), and `SNAXIS_UI_THEME=light` to use Blender's light theme; look at the screenshots for these.
 - Some virtual X11 displays report `Ctrl` as released right after a simulated press. The `Ctrl` check then prints `[SKIP]` with the events the move received, instead of failing ([#26](https://github.com/marc2825/Snaxis/issues/26)).
 
 ### On a virtual display
 
-`.github/workflows/ui-tests.yml` runs the same test on a virtual display (Xvfb, software OpenGL, `SMARTCLIP_UI_STEP=0.8`). It runs before every release (see [Releasing](#releasing)) and can be started by hand (Actions > UI Tests, with JSON lists of Blender versions and snap search backends). With `installed`, it builds the extension ZIP, installs it as [Extension](#extension) describes, and runs the test against it. It does not run on pull requests, where a GUI job on software OpenGL would slow every change down. Each run's summary page lists the result and every failed or skipped check. Screenshots taken there come out black even when the checks pass.
+`.github/workflows/ui-tests.yml` runs the same test on a virtual display (Xvfb, software OpenGL, `SNAXIS_UI_STEP=0.8`). It runs before every release (see [Releasing](#releasing)) and can be started by hand (Actions > UI Tests, with JSON lists of Blender versions and snap search backends). With `installed`, it builds the extension ZIP, installs it as [Extension](#extension) describes, and runs the test against it. It does not run on pull requests, where a GUI job on software OpenGL would slow every change down. Each run's summary page lists the result and every failed or skipped check. Screenshots taken there come out black even when the checks pass.
 
 ### Manual
 
@@ -81,21 +81,23 @@ BLENDER_USER_RESOURCES=/tmp/bl BLENDER_USER_SCRIPTS=/tmp/bl/scripts BLENDER_USER
   blender --background --factory-startup --python-exit-code 1 --python tests/install_zip_test.py -- /tmp/dist/snaxis-vX.Y.Z.zip
 ```
 
-`tests/upgrade_settings_test.py` checks that an update keeps the user's settings: in one Blender session it installs and enables an older ZIP, changes every preference both versions have, and installs the new ZIP over it; the next session (without `--factory-startup`) must load the new version with those preferences and its own keymap item. Users restart Blender after updating: the add-on does not reload an older version's modules itself, so updating without a restart is not supported. CI runs it from 2.1.0, the last release named Smart Clipping (downloaded from its release and checked against its `.sha256`):
+`tests/upgrade_settings_test.py` checks the switch from 2.3.1 to 3.x. With the legacy ZIP, it disables the old `smart_clipping` module and enables the separate `snaxis` installation with its default preferences. With `--format extension`, it updates in the same repository and checks that add-on preferences carry over. Both runs reopen a 2.3.1 `.blend` after a restart and verify that the new scene settings and shortcut start at their defaults. CI downloads the relevant 2.3.1 ZIP and verifies its checksum.
 
 ```sh
 BLENDER_USER_RESOURCES=/tmp/bl BLENDER_USER_SCRIPTS=/tmp/bl/scripts BLENDER_USER_CONFIG=/tmp/bl/config \
   blender --background --factory-startup --python-exit-code 1 --python tests/upgrade_settings_test.py -- \
-    --phase before smart_clipping-v2.1.0.zip /tmp/dist/snaxis-vX.Y.Z.zip
+    --phase before snaxis-v2.3.1.zip /tmp/dist/snaxis-vX.Y.Z.zip
 (same variables) blender --background --python-exit-code 1 --python tests/upgrade_settings_test.py -- \
-    --phase after smart_clipping-v2.1.0.zip /tmp/dist/snaxis-vX.Y.Z.zip
+    --phase after snaxis-v2.3.1.zip /tmp/dist/snaxis-vX.Y.Z.zip
 ```
+
+For the extension, also set `BLENDER_USER_EXTENSIONS` to a disposable folder and run both commands with `--format extension` and the two `-extension.zip` files.
 
 `scripts/package_addon.py` builds both ZIPs from the same files, with an explicit list of what goes in: the files of `snaxis/` that git tracks and whose suffix is in `SOURCE_SUFFIXES` (`.py`), plus `LICENSE`, and `snaxis/blender_manifest.toml` in the extension only.
 
 | ZIP | Layout | For |
 |---|---|---|
-| `snaxis-vX.Y.Z.zip` | An explicit `smart_clipping/` directory entry, with the sources and `LICENSE` inside | Blender 4.0+ as a legacy add-on (4.2+ installs it as one too) |
+| `snaxis-vX.Y.Z.zip` | An explicit `snaxis/` directory entry, with the sources and `LICENSE` inside | Blender 4.0+ as a legacy add-on (4.2+ installs it as one too) |
 | `snaxis-vX.Y.Z-extension.zip` | The sources, `LICENSE` and `blender_manifest.toml` at the root, as `blender --command extension build` lays them out | Blender 4.2+ and extensions.blender.org |
 
 Blender uses the legacy ZIP's directory entry to replace the previous installation and remove its Python cache. Untracked files (caches, local notes, settings) never go in, and a tracked file of another kind (another `.toml` included) stops the build until the lists cover it. The manifest must have the version of `bl_info`. Each ZIP gets a `.sha256`. `tests/package_test.py` (plain Python, no Blender) checks the lists, the exact contents and layout of both ZIPs, that the sources, `LICENSE` and manifest are the repository's, the SPDX lines, the fixed metadata, that two builds are byte-identical, the checksums, and the manifest rules a build does not check (version, license, a tagline of up to 64 characters without end punctuation or "Blender", no empty values, no permissions):
@@ -197,7 +199,7 @@ Measured for [#30](https://github.com/marc2825/Snaxis/issues/30) on a GitHub-hos
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `blender-ci.yml` | Pushes to `main`, pull requests | Version check, release ZIP contents check, compile check, headless tests and legacy ZIP install tests (fresh, and over 2.1.0 keeping the settings across a restart) on Blender 4.0.2 (oldest supported), 4.2.23, and 5.2.4; on 4.2.23, 5.2.4 and 5.3.0 the extension: Blender's validate and build, [Extension](#extension)'s install tests, and the headless tests against the installed extension |
+| `blender-ci.yml` | Pushes to `main`, pull requests | Version, ZIP, syntax, headless, legacy install and 2.3.1 transition checks on Blender 4.0.2, 4.2.23 and 5.2.4. Extension validation, installation, headless tests and the 2.3.1 update check on 4.2.23, 5.2.4 and 5.3.0 |
 | `codeql.yml` | Pushes, pull requests, monthly | CodeQL scan of the Python code |
 | `release-addon.yml` | `v*.*.*` tags, manual runs | UI tests as a gate (the source folder, and the installed extension), then packages both ZIPs, installs the legacy ZIP into Blender 4.0.2, validates and installs the extension into 4.2.23, and publishes a release (see below) |
 | `ui-tests.yml` | Manual, and called by `release-addon.yml` | UI test on a virtual display, on the source folder or the installed extension |
@@ -212,6 +214,10 @@ The workflows get Blender through `.github/scripts/fetch-blender.sh`: the archiv
 ## Tested environments
 
 What was checked for the latest release, and what was not. Update it with each release.
+
+**3.0.0** (2026-12-04)
+
+On Windows with Blender 5.3.0, the source and both installed packages passed all 61 headless checks. The installed extension passed all 103 UI checks in Japanese. The 49 packaging checks passed. Both 2.3.1 transition tests passed, including preservation of add-on preferences when updating the extension in the same repository.
 
 **2.3.1** (2026-12-04)
 
@@ -240,9 +246,9 @@ Not checked:
 
 ## Distribution
 
-From 2.1.0 the same sources ship in two ZIPs on GitHub Releases ([#38](https://github.com/marc2825/Snaxis/issues/38)): the legacy add-on (`bl_info`, module `smart_clipping`, Blender 4.0+) and the extension (`blender_manifest.toml`, module `bl_ext.<repository>.snaxis`, Blender 4.2+), which is also what goes to extensions.blender.org. [docs/EXTENSIONS.md](EXTENSIONS.md) has the listing text, the check against the platform's rules, and the submission steps.
+From 2.1.0 the same sources ship in two ZIPs on GitHub Releases ([#38](https://github.com/marc2825/Snaxis/issues/38)). The legacy add-on uses `bl_info` and installs as `snaxis` on Blender 4.0+. The extension uses `blender_manifest.toml` and installs as `bl_ext.<repository>.snaxis` on Blender 4.2+. The extension ZIP is used for the Blender Extensions submission. The listing text and submission steps are in [EXTENSIONS.md](EXTENSIONS.md).
 
-**Name.** The add-on was called Smart Clipping up to 2.1.0 and is Snaxis from 2.1.1 (the repository moved from `Blender_SmartClip` to `Snaxis`; GitHub redirects the old links). Everything users see says Snaxis: `bl_info` and manifest names, the panel, messages, the docs, the logo, and the ZIPs (`snaxis-vX.Y.Z.zip`, `snaxis-vX.Y.Z-extension.zip`). For compatibility the internal identifiers did not change: the legacy add-on's module `smart_clipping`, the folder in its ZIP that `scripts/package_addon.py` names from the source folder `snaxis/` (renamed in the repository only; installing over Smart Clipping keeps the preferences, `tests/upgrade_settings_test.py`), the operator ids `view3d.smartclip_move` and `smartclip.*` (keymaps and scripts), the Scene properties `smartclip_*` (values saved in `.blend` files), the class and panel names `SMARTCLIP_*`, and the `SMARTCLIP_UI_*` test variables. The extension, not yet on the platform at the rename, took the id `snaxis`; the 2.1.0 extension from GitHub (id `smart_clipping`) is another copy (see below).
+The add-on was called Smart Clipping up to 2.1.0. The visible name became Snaxis and the extension ID became `snaxis` in 2.1.1. Starting with 3.0.0, the legacy module is `snaxis`, the operator is `view3d.snaxis_move`, and the scene and panel IDs start with `snaxis_` and `SNAXIS_PT_` respectively. See the [upgrade guide](details.en.md#updating-from-2x) for the 2.x transition.
 
 What differs between the two at run time:
 
@@ -250,7 +256,7 @@ What differs between the two at run time:
 - **`bl_info`**: kept for the legacy add-on; Blender ignores it in an extension and uses the manifest.
 - **Updating**: Blender's extension manager unloads an extension's modules when it updates one. The legacy add-on asks users to restart Blender after installing over an older version; the add-on does not reload modules or touch `sys` itself (2.3.0 removed that, as the platform asks).
 - **Both enabled**: they register the same operators, panels, Scene properties and keymap item, so users turn one off before enabling the other (the guide says so). The add-on registers normally and does not look for another copy (2.3.0 removed that check, as the platform's review asked).
-- **Preferences and a changed key** are stored per module name, so they do not carry over between the two; scene settings (stored in the `.blend` file) do. The guide tells users how to switch.
+- **Preferences** are stored per module. Both 3.x formats read the same scene properties from a `.blend` file. Check the shortcut in Preferences after switching formats.
 
 ### What the add-on may register
 
@@ -268,7 +274,7 @@ The whole repository is GPL-3.0-or-later from 2.0.3 ([#20](https://github.com/ma
 
 | Channel | License | Conditions |
 |---|---|---|
-| GitHub Releases (both ZIPs) | GPL-3.0-or-later; 2.0.2 and earlier MIT | Each ZIP carries the license text (`smart_clipping/LICENSE`, or `LICENSE` in the extension), and its sources keep their SPDX lines (`tests/package_test.py`, `tests/install_zip_test.py`). For Blender's own position on add-ons and the GPL, see its [license page](https://www.blender.org/about/license/) and [FAQ](https://www.blender.org/support/faq/). |
+| GitHub Releases (both ZIPs) | GPL-3.0-or-later; 2.0.2 and earlier MIT | Each ZIP carries the license text (`snaxis/LICENSE`, or `LICENSE` in the extension), and its sources keep their SPDX lines (`tests/package_test.py`, `tests/install_zip_test.py`). For Blender's own position on add-ons and the GPL, see its [license page](https://www.blender.org/about/license/) and [FAQ](https://www.blender.org/support/faq/). |
 | [Blender Extensions](https://extensions.blender.org/) (from 2.1.0) | GPL-3.0-or-later, declared as `license = ["SPDX:GPL-3.0-or-later"]` | From the [terms of service](https://extensions.blender.org/terms-of-service/): add-ons must be wholly compliant with GPL v3 or later (1.1); images, SVG files, fonts and other assets bundled in the extension must be CC0 (1.2); copyright holders of bundled code are credited in the manifest (1.3); "Blender" is not part of the name (2.1), and no Blender logo appears in icons, thumbnails or previews (2.2); the code is reviewable Python only (3.5, 3.6); the extension is self-contained and loads no remote code (5.1). The [manifest](https://docs.blender.org/manual/en/latest/advanced/extensions/getting_started.html) needs `blender_version_min` of at least 4.2.0 and a tagline of up to 64 characters without end punctuation; see also [Licenses](https://docs.blender.org/manual/en/latest/advanced/extensions/licenses.html). |
 
 The release ZIPs hold no images or fonts. `assets/` (logo, demo) is part of the repository under its license, and would have to be CC0 before any of it goes into an extension package.
