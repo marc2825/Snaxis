@@ -27,11 +27,11 @@ Both 3.x formats read the same Snaxis scene settings from `.blend` files. The sa
 
 The 3.0.0 identifiers change how Blender finds Snaxis settings. Take note of your settings before the update.
 
-- The 3.x legacy ZIP installs `snaxis` alongside the old `smart_clipping` add-on. Disable the old add-on before enabling the new one, then reapply your preferences.
+- The 3.x legacy ZIP installs `snaxis` alongside the old `smart_clipping` add-on. Disable the old add-on before enabling the new one, then reapply your preferences. Both copies can register a shortcut. If they use the same key, Blender resolves the conflict through its keymap order.
 - Installing the `snaxis` extension into the same repository updates it in place and keeps its add-on preferences. If you have the 2.1.0 extension (Smart Clipping, `smart_clipping`), disable it first and reapply your add-on preferences in the new copy.
 - The shortcut starts at `Shift+F`, enabled. Set it again if you used a different key or turned it off.
-- In existing `.blend` files, recheck Enable Snaxis, Snap To, its target collection, and Align Only. The 3.x fields start with their default values.
-- In scripts, use `bpy.ops.view3d.snaxis_move` and `Scene.snaxis_*`.
+- In existing `.blend` files, recheck Enable Snaxis, Snap To, its target collection, and Align Only. Enable Snaxis defaults to on, even in a file that had it set to off in 2.x.
+- In scripts and macros, replace `bpy.ops.view3d.smartclip_move` with `bpy.ops.view3d.snaxis_move` and `Scene.smartclip_*` with `Scene.snaxis_*`. Update references such as `bl_parent_id` from `SMARTCLIP_PT_*` to `SNAXIS_PT_*`.
 
 [Snaxis 2.3.1](https://github.com/marc2825/Snaxis/releases/tag/v2.3.1) is available for projects that still use the 2.x identifiers.
 
@@ -132,7 +132,7 @@ The interface is in English and Japanese: the panel, preferences, tooltips, stat
 
 ## How snap targets are built
 
-Snap targets are built when a move starts and again when `S` switches Snap To; otherwise they are not rebuilt during the move.
+Each Snap To scope takes a snapshot of world coordinates and visibility when first used during a move. Pressing `S` to return to a scope reuses those points. Orbiting, zooming, and resizing update how the points project, while the original choice of points under the budget stays fixed. Start a new move after an external visibility, geometry, or animation change to pick up the change.
 
 ### Geometry
 
@@ -147,7 +147,7 @@ What is being moved is never a snap target:
 - Object Mode: the moving objects and their children
 - Edit Mode: the moving vertices (other vertices of the same mesh remain targets if Snap To includes that mesh), also on objects that share the mesh
 
-Moving vertices are not counted, so they do not use up the snap point limit.
+Moving vertices do not use up the snap point limit. Blender data references also exclude objects that can follow the move through constraints, driver inputs, modifiers, or Geometry Nodes. Scripted dependencies that read scene data without a declared Blender reference follow the snapshot rule.
 
 So Same Mesh gives no targets in Object Mode. With Selected Objects, only the active object moves and the other selected objects are the targets.
 
@@ -162,11 +162,9 @@ Snap Point Limit caps the total number of snap points. Objects in view come firs
 
 After a move that hit the limit, the panel shows "Snap point limit reached" with how many objects were simplified (sampled or reduced to their box) and left out. During the move, the lower left of the viewport says so.
 
-The limit bounds the points that are kept. Starting a move (and switching Snap To with `S`) still reads every vertex of the meshes in scope, with modifiers, before thinning them out. Measured on a mesh of 16 million evaluated vertices, that took about 0.7–0.8 seconds and about 430 MB of extra memory (about a fifth of what the scene itself used), both growing about linearly with the vertex count (Blender 4.0.2 / 5.2.4, [measurements](DEVELOPMENT.md#large-meshes)).
+The default is 50,000 points and the maximum is 500,000. For meshes above 1 million evaluated vertices, Snaxis reads at most 50,000 sampled vertices per mesh and uses its bounds. An edit mesh above 1 million vertices is skipped as a snap target so its moving and hidden vertices cannot leak into approximate bounds. Edit Mode moves with more than 500,000 selected vertices ask you to reduce the selection.
 
-- The default of 50,000 is enough in most scenes.
-- Raising the limit to 1,000,000 adds little to the start of a move (4 million vertices: about 0.2 s → 0.3 s), but every mouse move gets slower the more points are kept (see [Snap Search](#how-candidates-are-looked-up-snap-search)).
-- If starting a move is slow in a scene with tens of millions of vertices, set Snap To to Selected Objects or Collection to leave the heavy meshes out.
+Snaxis reads the evaluated mesh Blender already provides and keeps search indexes only for the active scope. Blender's own modifier evaluation and viewport drawing still require memory for the scene. If starting a move is slow, scope it to Selected Objects or Collection. See the [measurements](DEVELOPMENT.md#large-meshes).
 
 ## How candidates are chosen
 
@@ -197,6 +195,9 @@ In measurements the Screen-space Grid was faster in almost every case: with 100,
 - Selecting both a parent and its child does not move the child twice.
 - Axes locked with Lock Location do not move, and object constraints (Limit Location and others) apply. When they keep the moving point off a snap point, it goes as close as it can and the label says "Projected".
 - Orbiting, panning, or zooming during a move does not make the selection jump.
+- Axis and plane constraints follow the mouse projection. Near an edge-on view Snaxis reduces the response so small cursor motions stay manageable.
+- Guides appear in views of the same scene where moving objects are visible, including Quad View and Local View. Finish the current Snaxis move before starting one in another window.
+- Snaxis moves the active shape key in Edit Mode. Use Blender's standard transform to insert keys with Auto Keying in Object Mode.
 
 ## Troubleshooting
 

@@ -42,25 +42,24 @@ backend.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List
 
 import numpy as np
 from mathutils import Vector, kdtree
 
 from .prefs import get_addon_prefs
+from .snap_points import BuildResult, collect_snap_points
 from .utils import (
     DEFAULT_SEARCH_BACKEND,
     DEFAULT_SNAP_DISTANCE_PX,
     DEFAULT_VERTEX_BUDGET,
+    MAX_VERTEX_BUDGET,
     SEARCH_BACKENDS,
     SEARCH_KDTREE,
-    object_center_world,
     world_to_screen,
 )
 
-# Bounding-box corners + origin used as stand-ins for an over-budget object.
-PROXY_POINTS = 9
 # Candidates closer than this on screen count as overlapping; among them the
 # one nearest in 3D wins.
 SCREEN_TIE_PX = 2.0
@@ -74,8 +73,6 @@ MAX_AXIS_VALUES = 8
 # into the screen: alignment along it is invisible and cannot be steered by
 # the mouse, so it is skipped.
 VIEW_PARALLEL_LIMIT = 0.98
-# Fixed seed so down-sampling is reproducible.
-_SAMPLE_SEED = 0x5C11
 _CELL_LIMIT = 2 ** 30
 # The KD-tree keeps float32 coordinates.  Its range query is widened by these
 # (relative to the radius, and to the coordinate magnitude, which bounds the
@@ -118,54 +115,6 @@ class SnapCandidate:
     target_name: str = ""
 
 
-@dataclass
-class _PointMeta:
-    """Per-point metadata (convenience view of a BuildResult)."""
-    obj_name: str
-    point_type: str  # 'POINT' or 'BOUNDS'
-
-
-def _empty_coords():
-    return np.zeros((0, 3), dtype=np.float64)
-
-
-@dataclass
-class BuildResult:
-    """Snap points produced by *build_spatial_tree* / *build_from_points*."""
-    coords: np.ndarray = field(default_factory=_empty_coords)       # (N, 3) world
-    obj_index: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int32))
-    is_bounds: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
-    obj_names: List[str] = field(default_factory=list)
-    # Real vertices registered (stand-in points not included)
-    source_vertex_count: int = 0
-    limit_exceeded: bool = False
-    # Objects represented only by bounding-box corners + origin
-    bounds_objects: List[str] = field(default_factory=list)
-    # Objects whose vertices were down-sampled (they also carry the stand-ins)
-    partial_objects: List[str] = field(default_factory=list)
-    # Objects left out because the budget was used up
-    skipped_objects: List[str] = field(default_factory=list)
-    # Point indices that must never be returned (for callers that register
-    # points they want to keep out of the results)
-    exclude_indices: set = field(default_factory=set)
-    # Candidate search method: one of utils.SEARCH_BACKENDS
-    backend: str = DEFAULT_SEARCH_BACKEND
-    _cache: dict = field(default_factory=dict, repr=False)
-
-    @property
-    def point_count(self) -> int:
-        return len(self.coords)
-
-    @property
-    def points(self) -> List[Vector]:
-        return [Vector(c) for c in self.coords]
-
-    @property
-    def point_meta(self) -> List[_PointMeta]:
-        return [_PointMeta(obj_name=self.obj_names[o], point_type="BOUNDS" if b else "POINT")
-                for o, b in zip(self.obj_index.tolist(), self.is_bounds.tolist())]
-
-
 def _check_backend(backend) -> str:
     if backend not in SEARCH_BACKENDS:
         raise ValueError(f"unknown search backend {backend!r}; expected one of {SEARCH_BACKENDS}")
@@ -205,114 +154,6 @@ def build_from_points(coords, names=None, exclude=(),
 
 
 # ---------------------------------------------------------------------------
-# Scope collection
-# ---------------------------------------------------------------------------
-
-def _edited_meshes(context, active_obj):
-    """Meshes in Edit Mode (active first), or ``[]`` outside Edit Mode."""
-    if active_obj is None or active_obj.mode != "EDIT":
-        return []
-    found = [active_obj] if active_obj.type == "MESH" else []
-    for obj in getattr(context, "objects_in_mode", None) or ():
-        if obj.type == "MESH" and obj.mode == "EDIT" and obj not in found:
-            found.append(obj)
-    return found
-
-
-def _collect_scope_objects(context, active_obj):
-    """Return mesh objects that match the current Target Scope setting.
-
-    Whatever is being moved is removed later (whole objects in Object Mode,
-    the moving vertices in Edit Mode), so the scopes list what could be a
-    target in principle.
-    """
-    scene = context.scene
-    scope = scene.snaxis_target_scope
-
-    if scope == "SELF":
-        # The meshes being edited (several with multi-object editing); in
-        # Object Mode the active object, which then moves as a whole.
-        edited = _edited_meshes(context, active_obj)
-        if edited:
-            return edited
-        if active_obj and active_obj.type == "MESH":
-            return [active_obj]
-        return []
-
-    if scope == "SELECTED":
-        found = [obj for obj in context.selected_objects if obj.type == "MESH"]
-        for obj in _edited_meshes(context, active_obj):
-            if obj not in found:
-                found.append(obj)
-        return found
-
-    if scope == "COLLECTION":
-        coll = scene.snaxis_target_collection
-        if coll:
-            # all_objects includes objects of nested child collections;
-            # hidden objects are skipped like in the All Visible scope.
-            return [obj for obj in coll.all_objects
-                    if obj.type == "MESH" and obj.visible_get()]
-        return []
-
-    # VISIBLE (default)
-    return [obj for obj in context.visible_objects if obj.type == "MESH"]
-
-
-def _sync_edit_meshes(objects):
-    """Flush pending Edit Mode changes so ``mesh.vertices`` is current.
-
-    While an object is in Edit Mode its live geometry is in a BMesh and
-    ``obj.data.vertices`` keeps the state from the last mode switch.
-    """
-    for obj in objects:
-        if obj.mode == "EDIT":
-            obj.update_from_editmode()
-
-
-def _local_coords(mesh) -> np.ndarray:
-    """Object-space vertex coordinates of *mesh* as an (N, 3) float32 array."""
-    count = len(mesh.vertices)
-    buf = np.empty(count * 3, dtype=np.float32)
-    mesh.vertices.foreach_get("co", buf)
-    return buf.reshape(count, 3)
-
-
-def _to_world(local, matrix) -> np.ndarray:
-    m = np.array(matrix, dtype=np.float64)
-    return local.astype(np.float64) @ m[:3, :3].T + m[:3, 3]
-
-
-def _proxy_coords(source, local=None) -> np.ndarray:
-    """Bounding-box corners and origin, using eligible coordinates if supplied."""
-    if local is None:
-        corners = np.array(source.bound_box, dtype=np.float64)
-    else:
-        low, high = local.min(axis=0), local.max(axis=0)
-        corners = np.array([(x, y, z) for x in (low[0], high[0])
-                            for y in (low[1], high[1]) for z in (low[2], high[2])])
-    matrix = source.matrix_world
-    return np.vstack([_to_world(corners, matrix), matrix.translation])
-
-
-def _may_have_points(obj) -> bool:
-    """False only for a mesh that certainly has no vertices (cheap, no evaluation)."""
-    mesh = getattr(obj, "data", None)
-    if mesh is None or len(obj.modifiers):
-        return True
-    return len(getattr(mesh, "vertices", ())) > 0
-
-
-def _in_view(obj, view) -> bool:
-    region, rv3d = view
-    screen = world_to_screen(region, rv3d, object_center_world(obj))
-    if screen is None:
-        return False
-    return -0.25 * region.width <= screen.x <= 1.25 * region.width and \
-        -0.25 * region.height <= screen.y <= 1.25 * region.height
-
-
-# ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
 
@@ -324,151 +165,20 @@ def build_spatial_tree(context, active_obj=None, moving_verts=None,
     vertices being moved.  They are left out of every object that uses the
     same mesh datablock, before the budget is counted.  ``None`` means Object
     Mode: the moving objects (*exclude_objects*, default ``[active_obj]``)
-    and their descendants move as a whole, so they are left out entirely.
+    and any objects that depend on the moving geometry are left out entirely.
 
     *view*: optional ``(region, rv3d)``; objects in view are taken first.
 
     The search backend comes from the add-on preferences; its view-independent
     index (the KD-tree) is built here, as part of starting the move.
     """
-    result = _collect_snap_points(context, active_obj, moving_verts, exclude_objects, view)
+    prefs = get_addon_prefs(context)
+    budget = prefs.max_vertex_budget if prefs else DEFAULT_VERTEX_BUDGET
+    budget = max(0, min(budget, MAX_VERTEX_BUDGET))
+    result = collect_snap_points(context, active_obj, moving_verts, exclude_objects, view,
+                                 budget, _backend_from_prefs(prefs))
     prepare_search(result)
     return result
-
-
-def _collect_snap_points(context, active_obj, moving_verts, exclude_objects, view) -> BuildResult:
-    active_obj = active_obj or context.active_object
-    prefs = get_addon_prefs(context)
-    budget = max(0, prefs.max_vertex_budget if prefs else DEFAULT_VERTEX_BUDGET)
-    backend = _backend_from_prefs(prefs)
-
-    candidates = _collect_scope_objects(context, active_obj)
-    moving_by_data = {}
-    if moving_verts is None:
-        movers = exclude_objects if exclude_objects is not None else [active_obj]
-        skip = set()
-        for obj in movers:
-            if obj is None:
-                continue
-            skip.add(obj.as_pointer())
-            skip.update(child.as_pointer() for child in obj.children_recursive)
-        candidates = [obj for obj in candidates if obj.as_pointer() not in skip]
-    else:
-        _sync_edit_meshes(moving_verts.keys())
-        for obj, idx in moving_verts.items():
-            moving_by_data.setdefault(obj.data.as_pointer(), set()).update(idx)
-    if not candidates:
-        return BuildResult(backend=backend)
-
-    _sync_edit_meshes(candidates)
-    depsgraph = context.evaluated_depsgraph_get()
-
-    # Nearest objects first (and objects in view before the rest).
-    anchor = object_center_world(active_obj) if active_obj else object_center_world(candidates[0])
-
-    def order_key(obj):
-        hidden = 0 if view is None or _in_view(obj, view) else 1
-        return hidden, (object_center_world(obj) - anchor).length_squared
-
-    candidates.sort(key=order_key)
-
-    chunks, chunk_obj, chunk_bounds = [], [], []
-    obj_names: List[str] = []
-    remaining = budget
-    total_verts = 0
-    over_budget = False
-    bounds_objects, partial_objects, skipped_objects = [], [], []
-    rng = np.random.default_rng(_SAMPLE_SEED)
-
-    def add(coords, bounds):
-        chunks.append(coords)
-        chunk_obj.append(np.full(len(coords), len(obj_names) - 1, dtype=np.int32))
-        chunk_bounds.append(np.full(len(coords), bounds, dtype=bool))
-
-    for pos, obj in enumerate(candidates):
-        moving = moving_by_data.get(obj.data.as_pointer())
-        edited = obj.mode == "EDIT"
-        use_edit_mesh = edited or moving is not None
-        if remaining <= 0 and not use_edit_mesh:
-            # The budget is used up (possibly exactly, by the objects before):
-            # whatever this object has is left out, so the limit counts as
-            # reached.  An empty mesh without modifiers has nothing to lose.
-            if _may_have_points(obj):
-                over_budget = True
-                skipped_objects.append(obj.name)
-            continue
-        if use_edit_mesh:
-            # The edit mesh, so indices match the moving vertex indices
-            source, mesh, owns_mesh = obj, obj.data, False
-        else:
-            source = obj.evaluated_get(depsgraph)
-            mesh, owns_mesh = source.to_mesh(), True
-        try:
-            local = _local_coords(mesh)
-            keep = np.isfinite(local).all(axis=1)
-            if edited:
-                hidden = np.empty(len(local), dtype=bool)
-                mesh.vertices.foreach_get("hide", hidden)
-                keep &= ~hidden
-            if moving:
-                keep[[i for i in moving if 0 <= i < len(local)]] = False
-            filtered = not keep.all()
-            if filtered:
-                local = local[keep]
-            count = len(local)
-            if not count:
-                continue
-            obj_names.append(obj.name)
-
-            fits = count <= remaining and (not over_budget or count <= PROXY_POINTS)
-            if fits:
-                add(_to_world(local, source.matrix_world), False)
-                remaining -= count
-                total_verts += count
-                continue
-
-            first_overflow = not over_budget
-            over_budget = True
-            if remaining < PROXY_POINTS:
-                obj_names.pop()
-                skipped_objects.append(obj.name)
-                continue
-            add(_proxy_coords(source, local if use_edit_mesh or filtered else None), True)
-            remaining -= PROXY_POINTS
-            sample = 0
-            if first_overflow:
-                # Fill the budget with a sample of this object, keeping up to
-                # a tenth of it for the stand-ins of the objects after it.
-                later = len(candidates) - pos - 1
-                reserve = min(PROXY_POINTS * later, budget // 10, remaining)
-                sample = min(count, remaining - reserve)
-            if sample > 0:
-                pick = np.sort(rng.choice(count, size=sample, replace=False))
-                add(_to_world(local[pick], source.matrix_world), False)
-                remaining -= sample
-                total_verts += sample
-                partial_objects.append(obj.name)
-            else:
-                bounds_objects.append(obj.name)
-        finally:
-            if owns_mesh:
-                source.to_mesh_clear()
-
-    if not chunks:
-        return BuildResult(limit_exceeded=over_budget, skipped_objects=skipped_objects,
-                           backend=backend)
-    return BuildResult(
-        coords=np.concatenate(chunks),
-        obj_index=np.concatenate(chunk_obj),
-        is_bounds=np.concatenate(chunk_bounds),
-        obj_names=obj_names,
-        source_vertex_count=total_verts,
-        limit_exceeded=over_budget,
-        bounds_objects=bounds_objects,
-        partial_objects=partial_objects,
-        skipped_objects=skipped_objects,
-        backend=backend,
-    )
 
 
 def prepare_search(build: BuildResult) -> None:
@@ -480,6 +190,11 @@ def prepare_search(build: BuildResult) -> None:
     """
     if build is not None and build.backend == SEARCH_KDTREE and build.point_count:
         _kdtree_index(build)
+
+
+def release_search(build: BuildResult) -> None:
+    """Keep the point snapshot but release indexes for an inactive scope."""
+    build._cache.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -541,8 +256,10 @@ def _screen_index(build, region, rv3d, cell_px):
     pm = _perspective(rv3d)
     key = (pm.tobytes(), int(region.width), int(region.height), float(cell_px))
     cached = build._cache.get("screen")
-    if cached is not None and cached[0] == key:
-        return cached[1]
+    if cached is not None:
+        if cached[0] == key:
+            return cached[1]
+        del build._cache["screen"], cached
 
     front, sx, sy = _project(build.coords, pm, float(region.width), float(region.height))
     cx = np.clip(np.floor(sx / cell_px), -_CELL_LIMIT, _CELL_LIMIT).astype(np.int64)
@@ -607,14 +324,16 @@ def _kdtree_index(build):
         return cached
     coords = build.coords
     finite = np.flatnonzero(np.isfinite(coords).all(axis=1))
-    tree = kdtree.KDTree(len(finite))
-    insert = tree.insert
-    for start in range(0, len(finite), _KD_INSERT_CHUNK):
-        part = finite[start:start + _KD_INSERT_CHUNK]
-        for i, co in zip(part.tolist(), coords[part].tolist()):
-            insert(co, i)
-    tree.balance()
-    pts = coords[finite]
+    tree = None
+    if finite.size:
+        tree = kdtree.KDTree(len(finite))
+        insert = tree.insert
+        for start in range(0, len(finite), _KD_INSERT_CHUNK):
+            part = finite[start:start + _KD_INSERT_CHUNK]
+            for i, co in zip(part.tolist(), coords[part].tolist()):
+                insert(co, i)
+        tree.balance()
+    pts = coords if len(finite) == len(coords) else coords[finite]
     cached = {
         "count": build.point_count,
         "tree": tree,

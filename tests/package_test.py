@@ -105,7 +105,7 @@ def check_manifest():
     check("manifest_no_permissions", "permissions" not in data)
 
 
-def check_build(fmt, out, tracked):
+def check_build(fmt, root, out, tracked):
     sources = sorted(p for p in tracked if p.endswith(".py"))
     if fmt == LEGACY:
         names = [p.split("/", 1)[1] for p in sources]
@@ -119,8 +119,8 @@ def check_build(fmt, out, tracked):
         repo_path = {n: f"snaxis/{n}" for n in names}
         license_name = "LICENSE"
 
-    first = package_addon.build(ROOT, out / f"{fmt}-a", fmt=fmt)
-    second = package_addon.build(ROOT, out / f"{fmt}-b", fmt=fmt)
+    first = package_addon.build(root, out / f"{fmt}-a", fmt=fmt)
+    second = package_addon.build(root, out / f"{fmt}-b", fmt=fmt)
     with zipfile.ZipFile(first) as zf:
         infos = zf.infolist()
         names = [i.filename for i in infos]
@@ -154,7 +154,8 @@ def check_build(fmt, out, tracked):
     checksum = first.with_suffix(".sha256").read_bytes()     # as written: LF, for sha256sum -c
     check(f"{fmt}_checksum_matches", checksum == f"{digest}  {first.name}\n".encode("ascii"),
           repr(checksum))
-    check(f"{fmt}_version_mismatch_refused", _refuses_version(out / f"{fmt}-c", "0.0.0", fmt))
+    check(f"{fmt}_version_mismatch_refused",
+          _refuses_version(root, out / f"{fmt}-c", "0.0.0", fmt))
 
 
 def main() -> int:
@@ -162,41 +163,33 @@ def main() -> int:
     check_manifest()
 
     tracked = package_addon.tracked_files(ROOT)
-    stray_dir = ROOT / "snaxis" / "__pycache__"
-    stray_files = [ROOT / "snaxis" / "_untracked_note.txt",
-                   ROOT / "snaxis" / "_untracked_module.py"]
-    made_cache = not stray_dir.exists()
-    out = Path(tempfile.mkdtemp(prefix="snaxis-package-test-"))
-    try:
+    with tempfile.TemporaryDirectory(prefix="snaxis-package-test-") as tmp:
+        out = Path(tmp)
+        root = out / "checkout"
+        for name in (*tracked, "LICENSE"):
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, path)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "-c", "core.autocrlf=false", "add", "-f", "--", "snaxis", "LICENSE"],
+                       cwd=root, check=True)
         # Untracked files lying around must not end up in the ZIPs
-        for path in stray_files:
-            path.write_text("# not part of the add-on\n", encoding="utf-8")
-        stray_dir.mkdir(exist_ok=True)
+        for name in ("_untracked_note.txt", "_untracked_module.py"):
+            (root / "snaxis" / name).write_text("# not part of the add-on\n", encoding="utf-8")
+        stray_dir = root / "snaxis" / "__pycache__"
+        stray_dir.mkdir()
         (stray_dir / "_test.cpython-311.pyc").write_bytes(b"\0")
         for fmt in (LEGACY, EXTENSION):
-            check_build(fmt, out, tracked)
-    finally:
-        for path in stray_files:
-            path.unlink(missing_ok=True)
-        (stray_dir / "_test.cpython-311.pyc").unlink(missing_ok=True)
-        if made_cache:
-            shutil.rmtree(stray_dir, ignore_errors=True)
-        shutil.rmtree(out, ignore_errors=True)
-
-    # Nothing the test left behind is tracked or lying around
-    status = subprocess.run(["git", "status", "--porcelain", "--", "snaxis"],
-                            cwd=ROOT, capture_output=True, text=True).stdout
-    leftover = [line for line in status.splitlines() if "_untracked" in line]
-    check("tree_left_clean", not leftover, "; ".join(leftover))
+            check_build(fmt, root, out, tracked)
 
     print(f"[package:test] summary: passed={len(_checked) - len(_failures)} "
           f"failed={len(_failures)}")
     return 1 if _failures else 0
 
 
-def _refuses_version(out, version, fmt) -> bool:
+def _refuses_version(root, out, version, fmt) -> bool:
     try:
-        package_addon.build(ROOT, out, version, fmt)
+        package_addon.build(root, out, version, fmt)
     except PackagingError:
         return True
     return False

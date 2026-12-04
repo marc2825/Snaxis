@@ -159,8 +159,8 @@ class _EventLog:
         return False
 
 
-def _view3d():
-    win = bpy.context.window_manager.windows[0]
+def _view3d(win=None):
+    win = win or bpy.context.window_manager.windows[0]
     for area in win.screen.areas:
         if area.type == "VIEW_3D":
             region = next(r for r in area.regions if r.type == "WINDOW")
@@ -169,7 +169,7 @@ def _view3d():
 
 
 def _running():
-    return bool(snaxis.ops._running_moves)
+    return snaxis.ops._running_move is not None
 
 
 def _status_bar_taken():
@@ -598,6 +598,23 @@ def _steps():
     yield STEP
     check("modified_keys_register_nothing",
           len(bpy.context.window_manager.operators) == registered)
+    # The event flags come from the operator, including for combinations the
+    # native keymap would otherwise use to save, undo or select.
+    yield from start_modal("snaxis_modified_keys")
+    op = snaxis.ops._running_move
+    if op is not None:
+        settings_before = snaxis.ops._read_settings(scene)
+        for modifiers in ({"ctrl": True}, {"alt": True}, {"oskey": True}, {"hyper": True}):
+            for key in "ASXYZ":
+                event = SimpleNamespace(type=key, value="PRESS", ctrl=False, alt=False,
+                                        shift=False, oskey=False, hyper=False,
+                                        key_modifier="NONE", is_repeat=False)
+                vars(event).update(modifiers)
+                op._handle_event(bpy.context, event)
+        check("snaxis_modified_keys_leave_settings",
+              snaxis.ops._read_settings(scene) == settings_before and op.constraint_mode is None)
+        ev("ESC", "PRESS")
+        yield STEP
     scene.camera = camera_before
     scene.frame_current = frame_before
     rv3d.view_distance = 12.0
@@ -965,6 +982,113 @@ def _steps():
         bpy.ops.object.mode_set(mode="OBJECT")
     yield STEP
     check("no_leftover_draw_handlers", not snaxis.ops._live_draw_handles)
+
+    # Inject failures into both parts of modal startup using a live window.
+    ops = snaxis.ops
+    cls = ops.SNAXIS_OT_modal_move
+    add_handler = ops._add_handler
+    add_modal_handler = cls._add_modal_handler
+    initial = ops._read_settings(scene)
+
+    def fail_second_handler(callback, operator, draw_type):
+        if draw_type == "POST_PIXEL":
+            raise RuntimeError("injected draw handler failure")
+        return add_handler(callback, operator, draw_type)
+
+    def fail_modal_handler(_self, _context):
+        raise RuntimeError("injected modal handler failure")
+
+    mark = len(_TEE.captured)
+    try:
+        ops._add_handler = fail_second_handler
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            result = bpy.ops.view3d.snaxis_move("INVOKE_DEFAULT")
+        check("invoke_draw_failure_cleans_up", result == {"CANCELLED"} and not _running()
+              and not ops._live_draw_handles and not _status_bar_taken())
+
+        ops._add_handler = add_handler
+        cls._add_modal_handler = fail_modal_handler
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            result = bpy.ops.view3d.snaxis_move("INVOKE_DEFAULT")
+        check("invoke_modal_failure_cleans_up", result == {"CANCELLED"} and not _running()
+              and not ops._live_draw_handles and not _status_bar_taken()
+              and ops._read_settings(scene) == initial)
+    finally:
+        ops._add_handler = add_handler
+        cls._add_modal_handler = add_modal_handler
+        del _TEE.captured[mark:]
+
+    # A second main window can have its own scene and Local View. Closing the
+    # originating window lets Blender call cancel while the first stays open.
+    with bpy.context.temp_override(window=win, area=area):
+        bpy.ops.wm.window_new_main()
+    yield STEP
+    second = next(window for window in bpy.context.window_manager.windows if window != win)
+    _, area2, region2, _ = _view3d(second)
+    second.scene = scene
+    yield STEP
+    with bpy.context.temp_override(window=second, area=area2, region=region2):
+        result = bpy.ops.view3d.snaxis_move("INVOKE_DEFAULT")
+    check("second_window_starts_a_move", result == {"RUNNING_MODAL"})
+    op = ops._running_move
+    if op is not None:
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            check("same_scene_other_window_has_guides", snaxis.drawing._show_guides(op, bpy.context))
+            check("second_window_cannot_start_concurrent_move", not bpy.ops.view3d.snaxis_move.poll())
+        other_scene = bpy.data.scenes.new("Unrelated scene")
+        other_scene.collection.objects.link(child)
+        win.scene = other_scene
+        yield STEP
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            check("other_scene_has_no_guides", not snaxis.drawing._show_guides(op, bpy.context))
+        win.scene = scene
+        yield STEP
+        bpy.data.scenes.remove(other_scene)
+
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            child.select_set(False)
+            target.select_set(True)
+            bpy.context.view_layer.objects.active = target
+            bpy.ops.view3d.localview(frame_selected=False)
+            check("other_local_view_hides_guides", not snaxis.drawing._show_guides(op, bpy.context))
+            bpy.ops.view3d.localview(frame_selected=False)
+            target.select_set(False)
+            child.select_set(True)
+            bpy.context.view_layer.objects.active = child
+
+        child_before = child.location.copy()
+        with bpy.context.temp_override(window=second, area=area2, region=region2):
+            op._cycle_align(bpy.context)
+            op._last_mouse.x += 30
+            op._do_snap(bpy.context)
+            check("second_window_move_changed_position", (child.location - child_before).length > 1e-3)
+            bpy.ops.wm.window_close()
+        yield STEP
+        check("window_close_restores_move", not _running() and not ops._live_draw_handles
+              and not _status_bar_taken() and (child.location - child_before).length < 1e-6
+              and ops._read_settings(scene) == initial)
+    else:
+        with bpy.context.temp_override(window=second):
+            bpy.ops.wm.window_close()
+        yield STEP
+
+    # RegionView3D must match the WINDOW region that received the input.
+    with bpy.context.temp_override(window=win, area=area, region=region):
+        bpy.ops.screen.region_quadview()
+    yield STEP
+    quad_regions = [r for r in area.regions if r.type == "WINDOW"]
+    quad_ok = len(quad_regions) == 4
+    for quad_region in quad_regions:
+        with bpy.context.temp_override(window=win, area=area, region=quad_region):
+            quad_ok &= ops._resolve_region(bpy.context) == (quad_region, bpy.context.region_data)
+    check("quad_view_pairs_region_and_projection", quad_ok)
+    with bpy.context.temp_override(window=win, area=area, region=quad_regions[-1]):
+        bpy.ops.screen.region_quadview()
+    yield STEP
+    win, area, region, rv3d = _view3d(win)
+    cx, cy = region.x + region.width // 2, region.y + region.height // 2
+    ev("MOUSEMOVE", "NOTHING")
+    yield STEP
 
     # Loading a file mid-move cancels the operator and removes its handlers
     yield from start_modal("file_load")

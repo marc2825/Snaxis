@@ -46,6 +46,12 @@ MESSAGES = {
     "Move with Guides stopped because of an internal error (see the system console)":
         "内部エラーのため移動を中止しました（詳細はシステムコンソールにあります）",
 
+    "Finish the current Snaxis move first": "進行中の Snaxis の移動を先に終了してください",
+    "Repeat this move in the mode it started in": "移動を開始したモードで繰り返してください",
+    "Could not project the mouse in this viewport": "このビューではマウスの位置を 3D 座標に変換できませんでした",
+    "Too many selected vertices for one Snaxis move": "選択した頂点が多すぎます。選択範囲を小さくしてください",
+    "Not enough memory for this Snaxis move": "Snaxis での移動に必要なメモリが不足しています",
+
     # Sidebar panel and scene settings
     "Limits and Display": "上限と表示",
     "Enable Snaxis": "Snaxis を使う",

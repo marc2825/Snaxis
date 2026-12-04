@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [3.0.1] - 2026-12-05
+
+### Fixed
+
+- Update face normals and triangulation while moving selected vertices in Edit Mode, and restore the selection if a move fails partway through. (#44)
+- Exclude snap targets with Blender references to the moving geometry, including constraints, drivers, modifiers, and Geometry Nodes inputs. (#44)
+- Track the cursor along projected axes and planes. Keep movement continuous when navigating the view. (#45)
+- Clean up guides, movement, and status text if startup fails or the originating viewport closes. Keep guides within views of the same scene. (#45, #47)
+- Ignore modified `A`, `S`, `X`, `Y`, and `Z` shortcuts during a move, including `Ctrl+S` and `Ctrl+Z`. Keep `Shift+X/Y/Z` for plane constraints and held `Ctrl` for snapping. (#46)
+- Refuse to repeat a move in a different mode and handle an empty set of finite points in the KD-tree search. (#47)
+
+### Changed
+
+- Read evaluated meshes without duplicating them and sample very large meshes directly. The snap point setting tops out at 500,000 points and Edit Mode moves can capture up to 500,000 selected vertices. Search indexes are released when switching scopes. (#45)
+- Separate movement in `movement.py` and snap point collection in `snap_points.py` from modal input and candidate search.
+
 ## [3.0.0] - 2026-12-04
 
 ### Changed
