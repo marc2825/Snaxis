@@ -5,6 +5,6 @@ type: software
 authors:
   - family-names: "Kono"
 license: GPL-3.0-or-later
-version: "2.3.0"
-date-released: "2026-11-28"
+version: "2.3.1"
+date-released: "2026-12-04"
 url: "https://github.com/marc2825/Snaxis.git"

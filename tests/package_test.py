@@ -109,7 +109,8 @@ def check_build(fmt, out, tracked):
     sources = sorted(p for p in tracked if p.endswith(".py"))
     if fmt == LEGACY:
         names = [p.split("/", 1)[1] for p in sources]
-        expected = sorted([f"smart_clipping/{n}" for n in names] + ["smart_clipping/LICENSE"])
+        expected = sorted([f"smart_clipping/{n}" for n in names]
+                          + ["smart_clipping/", "smart_clipping/LICENSE"])
         repo_path = {f"smart_clipping/{n}": f"snaxis/{n}" for n in names}
         license_name = "smart_clipping/LICENSE"
     else:
@@ -141,7 +142,8 @@ def check_build(fmt, out, tracked):
     check(f"{fmt}_spdx_headers", all(data.startswith(SPDX) for data in code.values()),
           str([n for n, data in code.items() if not data.startswith(SPDX)]))
     check(f"{fmt}_fixed_metadata", all(i.date_time == (1980, 1, 1, 0, 0, 0)
-                                       and i.external_attr == 0o644 << 16
+                                       and i.external_attr == ((0o40755 << 16) | 0x10
+                                                               if i.is_dir() else 0o644 << 16)
                                        and i.create_system == 3 for i in infos))
     check(f"{fmt}_reproducible", first.read_bytes() == second.read_bytes())
     version = read_bl_info_version(ROOT)

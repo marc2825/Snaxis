@@ -36,6 +36,7 @@ from .prefs import get_addon_prefs
 from .utils import (
     DEFAULT_SNAP_BEHAVIOR,
     DEFAULT_SNAP_DISTANCE_PX,
+    SCOPE_NAMES,
     STATE_FREE,
     STATE_NONE,
     STATE_PROJECTED,
@@ -52,6 +53,7 @@ from .utils import (
     snap_distance_steps,
     snap_rule,
     step_snap_distance,
+    world_to_local_matrix,
     world_to_location_matrix,
     world_to_screen,
 )
@@ -227,12 +229,13 @@ class _ObjectMover:
 class _EditMover:
     """Translates the selected vertices of one mesh in Edit Mode."""
 
-    __slots__ = ("obj", "init_cos", "to_local")
+    __slots__ = ("obj", "init_cos", "to_local", "to_world")
 
     def __init__(self, obj, init_cos):
         self.obj = obj
         self.init_cos = init_cos  # {lookup-table index: local co}
-        self.to_local = obj.matrix_world.inverted_safe().to_3x3()
+        self.to_world = obj.matrix_world.to_3x3()
+        self.to_local = world_to_local_matrix(self.to_world)
 
     def _write(self, delta_local: Vector):
         bm = bmesh.from_edit_mesh(self.obj.data)
@@ -241,8 +244,10 @@ class _EditMover:
             bm.verts[idx].co = orig + delta_local
         bmesh.update_edit_mesh(self.obj.data, loop_triangles=False, destructive=False)
 
-    def apply(self, delta_world: Vector):
-        self._write(self.to_local @ delta_world)
+    def apply(self, delta_world: Vector) -> Vector:
+        delta_local = self.to_local @ delta_world
+        self._write(delta_local)
+        return self.to_world @ delta_local
 
     def restore(self):
         self._write(Vector((0.0, 0.0, 0.0)))
@@ -544,18 +549,19 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
 
     # ------------------------------------------------------------- execute
     def execute(self, context):
-        if self.final_scope:
-            try:
-                _write_settings(context.scene, (self.final_scope, *self.final_align))
-            except (TypeError, ValueError, AttributeError):
-                pass
-        _pivot, movers = gather_movers(context, scope=self.start_scope or None)
+        final_scope = self.final_scope if self.final_scope in SCOPE_NAMES else None
+        _pivot, movers = gather_movers(context, scope=self.start_scope or final_scope)
         if not movers:
             self.report({"WARNING"}, rpt("Nothing selected to move"))
             return {"CANCELLED"}
         delta = Vector(self.offset)
         for mover in movers:
             mover.apply(delta)
+        if final_scope:
+            try:
+                _write_settings(context.scene, (final_scope, *self.final_align))
+            except (TypeError, ValueError, AttributeError):
+                pass
         return {"FINISHED"}
 
     # -------------------------------------------------------------- invoke
@@ -649,8 +655,13 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
         # Confirm
         if event.type in {"LEFTMOUSE", "RET", "NUMPAD_ENTER"} and event.value == "PRESS":
             scene = context.scene
-            moved = (self.applied_world is not None
-                     and (self.applied_world - self._start_world).length > 0.0)
+            if self._is_edit:
+                moved = (self.pivot_world is not None
+                         and (self.pivot_world - self._start_world).length_squared > 0.0)
+            else:
+                moved = self.applied_world is not None and any(
+                    (mover.obj.location - mover.init_loc).length_squared > 0.0
+                    for mover in self._movers)
             changed = _read_settings(scene) != self._settings_at_start
             self._keep_snap_distance(context)
             if moved or changed:
@@ -977,10 +988,7 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
         else:
             self.applied_world = self.free_world.copy()
 
-        delta = self.applied_world - self._start_world
-        for mover in self._movers:
-            mover.apply(delta)
-        self.pivot_world = self._pivot_now(context)
+        self.pivot_world = self._apply_movement(context, self.applied_world - self._start_world)
 
         if cand is None:
             self.snap_state = STATE_NONE if search else STATE_FREE
@@ -996,16 +1004,22 @@ class SMARTCLIP_OT_modal_move(bpy.types.Operator):
         if context.area:
             context.area.tag_redraw()
 
-    def _pivot_now(self, context) -> Vector:
-        """Where the pivot is after the movers moved.
+    def _apply_movement(self, context, delta) -> Vector:
+        """Move the selection and return the resulting world-space pivot."""
+        if self._is_edit:
+            total = Vector()
+            count = 0
+            for mover in self._movers:
+                num_verts = len(mover.init_cos)
+                total += mover.apply(delta) * num_verts
+                count += num_verts
+            return self._start_world + total / count
 
-        In Object Mode Location Lock, object constraints and drivers can keep
-        an object from where the move puts it, so the evaluated origins are
-        read (the viewport would evaluate them for the next redraw anyway).
-        Edit Mode vertices are where they were written.
-        """
+        for mover in self._movers:
+            mover.apply(delta)
         if not self._pivot_objects:
             return self.applied_world.copy()
+        # Location locks, constraints and drivers can change the evaluated origins.
         context.view_layer.update()
         try:
             total = Vector((0.0, 0.0, 0.0))

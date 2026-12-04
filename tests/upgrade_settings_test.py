@@ -34,6 +34,7 @@ import os
 import re
 import sys
 import traceback
+from pathlib import Path
 
 import bpy
 
@@ -109,8 +110,15 @@ def phase_before(old_zip, new_zip):
         p.hotkeys_enabled = False
     bpy.ops.wm.save_userpref()
 
+    # A marker in the old module directory also checks replacement when Python
+    # happens to invalidate the old bytecode on its own (a size or mtime change).
+    old_module = Path(bpy.utils.user_resource("SCRIPTS", path="addons")) / MODULE
+    old_cache = old_module / "__pycache__" / "snaxis-upgrade-test"
+    old_cache.parent.mkdir(exist_ok=True)
+    old_cache.write_bytes(b"")
     # Update in place, as Install from Disk over the old version does
     bpy.ops.preferences.addon_install(filepath=new_zip, overwrite=True)
+    check("old_cache_removed", not old_cache.exists())
     check("still_enabled_after_install", prefs() is not None)
     bpy.ops.wm.save_userpref()
     print(f"[upgrade:test] installed over {old_version}", flush=True)

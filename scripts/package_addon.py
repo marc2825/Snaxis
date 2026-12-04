@@ -18,6 +18,7 @@ What goes in is an explicit list, so nothing else can slip in:
 
   - the files of ``snaxis/`` tracked by git whose suffix is in
     SOURCE_SUFFIXES (untracked files, caches and local settings never go in)
+  - the ``smart_clipping/`` directory entry in the legacy ZIP
   - ``snaxis/blender_manifest.toml``, in the extension only
   - the repository's LICENSE
   - a tracked file of any other kind stops the build until the lists say
@@ -116,10 +117,17 @@ def select_entries(tracked: "list[str]", fmt: str = LEGACY) -> "list[tuple[str, 
     return sorted(entries, key=lambda entry: entry[1])
 
 
-def write_zip(root: Path, entries, zip_path: Path) -> None:
+def write_zip(root: Path, entries, zip_path: Path, fmt: str) -> None:
     # Fixed order, timestamps and permissions: the same sources always give a
     # byte-identical ZIP (and checksum).
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        if fmt == LEGACY:
+            # Blender's legacy installer uses root entries to find the modules
+            # it replaces. Include the directory so it removes the old cache.
+            directory = zipfile.ZipInfo(f"{LEGACY_MODULE}/", date_time=(1980, 1, 1, 0, 0, 0))
+            directory.create_system = 3
+            directory.external_attr = (0o40755 << 16) | 0x10
+            zf.writestr(directory, b"")
         for source, name in entries:
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
@@ -158,7 +166,7 @@ def build(root: Path, output_dir: Path, expected_version: "str | None" = None,
     entries = select_entries(tracked_files(root), fmt)
     output_dir.mkdir(parents=True, exist_ok=True)
     zip_path = output_dir / zip_filename(version, fmt)
-    write_zip(root, entries, zip_path)
+    write_zip(root, entries, zip_path, fmt)
     # LF on every OS, so that `sha256sum -c` reads it anywhere
     zip_path.with_suffix(".sha256").write_bytes(
         f"{sha256_file(zip_path)}  {zip_path.name}\n".encode("ascii"))
