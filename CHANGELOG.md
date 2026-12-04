@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [3.0.0] - 2026-12-04
+
+### Changed
+
+- Renamed the Blender identifiers to Snaxis. Scripts now call `bpy.ops.view3d.snaxis_move` and use the `Scene.snaxis_*` properties. Panel IDs and development test identifiers also use the Snaxis name.
+
+### Upgrading from 2.x
+
+- Take note of your settings before installing 3.0.0. The new operator starts with `Shift+F`. In existing `.blend` files, set Snap To, its collection, Align Only, and Enable Snaxis again as needed.
+- The legacy ZIP installs the `snaxis` module alongside the old `smart_clipping` module. Disable the old add-on before enabling the new one, then set your add-on preferences again.
+- An update in the same extension repository carries over add-on preferences. When switching repositories or ZIP formats, disable the previous copy first and set the preferences again.
+
+See the [upgrade guide](https://github.com/marc2825/Snaxis/blob/v3.0.0/docs/details.en.md#updating-from-2x) or download [2.3.1](https://github.com/marc2825/Snaxis/releases/tag/v2.3.1) to keep using the 2.x identifiers.
+
 ## [2.3.1] - 2026-12-04
 
 ### Fixed

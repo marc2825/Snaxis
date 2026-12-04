@@ -227,7 +227,7 @@ def _collect_scope_objects(context, active_obj):
     target in principle.
     """
     scene = context.scene
-    scope = scene.smartclip_target_scope
+    scope = scene.snaxis_target_scope
 
     if scope == "SELF":
         # The meshes being edited (several with multi-object editing); in
@@ -247,7 +247,7 @@ def _collect_scope_objects(context, active_obj):
         return found
 
     if scope == "COLLECTION":
-        coll = scene.smartclip_target_collection
+        coll = scene.snaxis_target_collection
         if coll:
             # all_objects includes objects of nested child collections;
             # hidden objects are skipped like in the All Visible scope.

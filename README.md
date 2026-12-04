@@ -2,7 +2,7 @@
 <p>
   <img src="assets/logo.svg" alt="Snaxis" height="96" align="middle">
   &nbsp;
-  <a href="https://github.com/marc2825/Snaxis/releases/latest"><img src="https://img.shields.io/badge/version-2.3.1-blue" alt="Version 2.3.1" align="middle"></a>
+  <a href="https://github.com/marc2825/Snaxis/releases/latest"><img src="https://img.shields.io/badge/version-3.0.0-blue" alt="Version 3.0.0" align="middle"></a>
   <a href="https://www.blender.org/"><img src="https://img.shields.io/badge/Blender-4.0%2B-orange?logo=blender&amp;logoColor=white" alt="Blender 4.0+" align="middle"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-green" alt="License: GPL-3.0-or-later" align="middle"></a>
 </p>
@@ -24,6 +24,8 @@
 - **Flexible targets**: works in both Object Mode and Edit Mode, and you can choose what to snap to (the same mesh / selected objects / everything visible / a collection). The interface is also available in Japanese.
 
 ## Installation and usage
+
+**Updating from 2.x.** The 3.0.0 legacy ZIP installs as a separate add-on. Disable the old copy before enabling the new one. Recheck your shortcut and the Snaxis settings in existing `.blend` files. See the [upgrade guide](docs/details.en.md#updating-from-2x).
 
 1. Download the ZIP for your Blender from [Releases](https://github.com/marc2825/Snaxis/releases/latest) (no need to unzip it):
    - Blender 4.2 or later: `snaxis-vX.Y.Z-extension.zip` (an extension)
@@ -49,8 +51,7 @@ While a move runs, the status bar also shows these keys. Settings are in the sid
 
 - **Shortcut**: `Shift+F` in the 3D Viewport, a key Blender leaves free there. You can change or turn off the key in the add-on preferences. Up to 2.2.0 it was `Shift+G`, in place of Select Grouped / Select Similar.
 - **Reference point**: what snaps is the active object's origin in Object Mode, and the median of the selected vertices in Edit Mode.
-- **Extension and legacy add-on**: turn one off before enabling the other; both on at once register the same tool twice. Settings in the add-on preferences and a changed shortcut do not carry over between them. See [Extension or legacy add-on](docs/details.en.md#extension-or-legacy-add-on) for switching.
-- **Renamed from Smart Clipping**: from 2.1.1 the add-on is called Snaxis, and its ZIPs are `snaxis-…`. It is the same add-on: installing the new legacy ZIP over Smart Clipping keeps your settings. The extension's id changed from `smart_clipping` (2.1.0) to `snaxis`, so remove a 2.1.0 extension before installing this one.
+- **Extension and legacy add-on**: turn one off before enabling the other. When switching formats, set your add-on preferences in the new copy and check your shortcut. See [Extension or legacy add-on](docs/details.en.md#extension-or-legacy-add-on).
 - **Upgrading from v1.x**: right click now cancels, and snapping onto vertices automatically is the default. The gradual pull of v1.x is available as **Snap Behavior → Gradual Pull**. If you are upgrading from v1.1.x or earlier, remove the old version (module `src`) first.
 
 ## Links

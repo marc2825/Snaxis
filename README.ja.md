@@ -2,7 +2,7 @@
 <p>
   <img src="assets/logo.svg" alt="Snaxis" height="96" align="middle">
   &nbsp;
-  <a href="https://github.com/marc2825/Snaxis/releases/latest"><img src="https://img.shields.io/badge/version-2.3.1-blue" alt="Version 2.3.1" align="middle"></a>
+  <a href="https://github.com/marc2825/Snaxis/releases/latest"><img src="https://img.shields.io/badge/version-3.0.0-blue" alt="Version 3.0.0" align="middle"></a>
   <a href="https://www.blender.org/"><img src="https://img.shields.io/badge/Blender-4.0%2B-orange?logo=blender&amp;logoColor=white" alt="Blender 4.0+" align="middle"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-green" alt="License: GPL-3.0-or-later" align="middle"></a>
 </p>
@@ -24,6 +24,8 @@
 - **柔軟な対象切り替え**: オブジェクトモードと編集モードの両方に対応し、スナップ先（同じメッシュ / 選択したオブジェクト / 表示中のすべて / コレクション）を選択できます。日本語 UI にも対応しています。
 
 ## インストールと使い方
+
+**2.x から更新する場合**、3.0.0 の従来形式は別アドオンとして入るため、旧版を無効にしてから新版を有効にしてください。ショートカットと、既存の `.blend` に保存した Snaxis の設定は確認し直してください。[更新手順](docs/details.md#2x-からの更新)
 
 1. [Releases](https://github.com/marc2825/Snaxis/releases/latest) から、お使いの Blender に合う ZIP をダウンロードします（展開は不要です）。
    - Blender 4.2 以降: `snaxis-vX.Y.Z-extension.zip`（エクステンション）
@@ -49,8 +51,7 @@
 
 - **ショートカットの割り当て**: 3D ビューポートで `Shift+F` です（Blender が割り当てていないキー）。キーはアドオン設定から変更・無効化できます。2.2.0 までは `Shift+G`（「グループで選択」「類似選択」の代わり）でした。
 - **スナップの基準点**: オブジェクトモードではアクティブオブジェクトの原点、編集モードでは選択頂点の中心が基準となります。
-- **エクステンションと従来形式**: 両方を同時に有効にすると同じツールが二重に登録されるため、片方をオフにしてからもう片方を有効にしてください。アドオンの設定と変更したショートカットは引き継がれません。切り替え方は[エクステンションか従来形式か](docs/details.md#エクステンションか従来形式か)を参照してください。
-- **Smart Clipping からの名称変更**: 2.1.1 から名前が Snaxis になり、ZIP も `snaxis-…` になりました。中身は同じアドオンで、従来形式の ZIP を Smart Clipping の上から入れれば設定はそのまま残ります。エクステンションの ID は `smart_clipping`（2.1.0）から `snaxis` に変わったため、2.1.0 のエクステンションを入れている場合は先に削除してください。
+- エクステンションと従来形式を切り替えるときは、片方を無効にしてからもう片方を有効にしてください。切り替え先でアドオン設定を設定し直し、ショートカットを確認してください。[切り替え手順](docs/details.md#エクステンションか従来形式か)
 - **v1.x から更新する場合**: 右クリックがキャンセル動作に変更され、頂点へ自動で吸着する挙動が標準になりました。v1.x の「徐々に引き寄せる」挙動は **スナップのしかた** から選択できます。なお、v1.1.x 以前からは先に旧版（モジュール名 `src`）を削除してください。
 
 ## リンク

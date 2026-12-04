@@ -44,7 +44,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-import snaxis as smart_clipping  # noqa: E402
+import snaxis  # noqa: E402
 
 FRAME_SECONDS = 0.12          # time given to Blender to redraw before a screenshot
 UI_SCALE = 1.15               # a little larger, so labels stay readable in the GIF
@@ -146,10 +146,10 @@ def _frames(out):
 
     cube = _scene()
     scene = bpy.context.scene
-    scene.smartclip_enabled = True
-    scene.smartclip_target_scope = "VISIBLE"
+    scene.snaxis_enabled = True
+    scene.snaxis_target_scope = "VISIBLE"
     for axis in "xyz":
-        setattr(scene, f"smartclip_align_{axis}", False)
+        setattr(scene, f"snaxis_align_{axis}", False)
 
     rv_top = top.spaces.active.region_3d
     rv_top.view_perspective = "PERSP"
@@ -257,8 +257,8 @@ def main():
         for name in os.listdir(out):
             if name.endswith(".png") and name.startswith(("top_", "bottom_", "frame_")):
                 os.remove(os.path.join(out, name))
-    if not hasattr(bpy.types.Scene, "smartclip_target_scope"):
-        smart_clipping.register()
+    if not hasattr(bpy.types.Scene, "snaxis_target_scope"):
+        snaxis.register()
     if language:
         view = bpy.context.preferences.view
         view.language = language

@@ -10,8 +10,7 @@ Usage (the user folders must point somewhere disposable):
     blender --background --factory-startup --python tests/install_zip_test.py -- \\
       dist/snaxis-vX.Y.Z.zip
 
-Updating over an older version is checked across a restart, as users are
-told to do, by tests/upgrade_settings_test.py.
+The switch from 2.3.1 is checked across a restart by upgrade_settings_test.py.
 
 Exit code 0 = installed, enabled, registered, disabled and removed cleanly.
 """
@@ -20,11 +19,12 @@ import os
 import re
 import sys
 import traceback
+from pathlib import Path
 
 import bpy
 
-MODULE = "smart_clipping"
-MOVE = "view3d.smartclip_move"
+MODULE = "snaxis"
+MOVE = "view3d.snaxis_move"
 
 
 def main():
@@ -67,8 +67,8 @@ def main():
     check("version_matches_zip", match is not None and match.group(1) == version, version)
 
     check("preferences", addon.preferences.max_vertex_budget > 0)
-    check("scene_properties", hasattr(bpy.types.Scene, "smartclip_target_scope"))
-    check("operator", hasattr(bpy.ops.view3d, "smartclip_move"))
+    check("scene_properties", hasattr(bpy.types.Scene, "snaxis_target_scope"))
+    check("operator", hasattr(bpy.ops.view3d, "snaxis_move"))
 
     # The add-on's own keymap item: Shift+F in the 3D View keymap, nothing else
     def addon_items():
@@ -96,7 +96,7 @@ def main():
         kmi.type = "J"
         keyconfigs.update()
     bpy.ops.preferences.addon_disable(module=MODULE)
-    check("disabled_cleanly", not hasattr(bpy.types.Scene, "smartclip_target_scope")
+    check("disabled_cleanly", not hasattr(bpy.types.Scene, "snaxis_target_scope")
           and not addon_items())
     bpy.ops.preferences.addon_enable(module=MODULE)
     module = sys.modules[MODULE]
@@ -105,7 +105,15 @@ def main():
           f"{kmi.type if kmi else None}")
 
     bpy.ops.preferences.addon_disable(module=MODULE)
-    check("disabled_again", not hasattr(bpy.types.Scene, "smartclip_target_scope"))
+    check("disabled_again", not hasattr(bpy.types.Scene, "snaxis_target_scope"))
+
+    # The explicit module directory tells Blender to replace an existing
+    # installation of the same package and remove its stale cache.
+    cache_marker = Path(installed_at) / "__pycache__" / "snaxis-install-test"
+    cache_marker.parent.mkdir(exist_ok=True)
+    cache_marker.write_bytes(b"")
+    result = bpy.ops.preferences.addon_install(filepath=zip_path, overwrite=True)
+    check("overwrite_replaces_old_cache", result == {"FINISHED"} and not cache_marker.exists())
 
     try:
         bpy.ops.preferences.addon_remove(module=MODULE)

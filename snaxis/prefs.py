@@ -34,7 +34,7 @@ _SNAP_BEHAVIOR_ITEMS = [
 ADDON_MODULE_NAME = __package__
 
 
-def get_addon_prefs(context) -> "SMARTCLIP_AddonPreferences | None":
+def get_addon_prefs(context) -> "SNAXIS_AddonPreferences | None":
     addon = context.preferences.addons.get(ADDON_MODULE_NAME)
     if addon:
         return addon.preferences
@@ -55,7 +55,7 @@ def _section(layout, idname, title):
     return box
 
 
-class SMARTCLIP_AddonPreferences(AddonPreferences):
+class SNAXIS_AddonPreferences(AddonPreferences):
     bl_idname = ADDON_MODULE_NAME
 
     snap_behavior: EnumProperty(
@@ -125,18 +125,18 @@ class SMARTCLIP_AddonPreferences(AddonPreferences):
         layout.use_property_split = True
         layout.use_property_decorate = False
 
-        body = _section(layout, "smartclip_prefs_snapping", "Snapping")
+        body = _section(layout, "snaxis_prefs_snapping", "Snapping")
         if body:
             body.prop(self, "snap_behavior", expand=True)
             body.prop(self, "snap_distance_px")
             body.prop(self, "max_vertex_budget")
 
-        body = _section(layout, "smartclip_prefs_display", "Display")
+        body = _section(layout, "snaxis_prefs_display", "Display")
         if body:
             body.prop(self, "color_guide")
             body.prop(self, "color_snap")
 
-        body = _section(layout, "smartclip_prefs_shortcut", "Shortcut")
+        body = _section(layout, "snaxis_prefs_shortcut", "Shortcut")
         if body:
             # The add-on's own keymap item, as the user keymap has it: turning
             # it off or changing the key here is the same as in
@@ -157,6 +157,6 @@ class SMARTCLIP_AddonPreferences(AddonPreferences):
                     row.operator("preferences.keyitem_restore", text="",
                                  icon="BACK").item_id = kmi.id
 
-        body = _section(layout, "smartclip_prefs_advanced", "Advanced")
+        body = _section(layout, "snaxis_prefs_advanced", "Advanced")
         if body:
             body.prop(self, "search_backend")

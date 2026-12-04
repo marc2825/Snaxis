@@ -102,15 +102,15 @@ jobs:
 
       - name: Run UI Test on a Virtual Display
         env:
-          SMARTCLIP_UI_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+          SNAXIS_UI_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
           # software OpenGL redraws slowly; give events time to be processed
-          SMARTCLIP_UI_STEP: "0.8"
-          SMARTCLIP_UI_BACKEND: ${{ matrix.backend }}
-          SMARTCLIP_UI_MODULE: ${{ env.INSTALLED }}
+          SNAXIS_UI_STEP: "0.8"
+          SNAXIS_UI_BACKEND: ${{ matrix.backend }}
+          SNAXIS_UI_MODULE: ${{ env.INSTALLED }}
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -euxo pipefail
-          mkdir -p "${SMARTCLIP_UI_SCREENSHOT_DIR}"
+          mkdir -p "${SNAXIS_UI_SCREENSHOT_DIR}"
           gpu_args="--gpu-backend opengl"
           case "${BLENDER_VERSION}" in 4.0.*|4.1.*) gpu_args="" ;; esac
           # The installed extension is enabled by the preferences saved above

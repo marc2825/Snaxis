@@ -18,19 +18,19 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-import snaxis as smart_clipping  # noqa: E402
+import snaxis  # noqa: E402
 
 
 def ensure_addon_enabled():
-    if not hasattr(bpy.types.Scene, "smartclip_target_scope"):
+    if not hasattr(bpy.types.Scene, "snaxis_target_scope"):
         try:
-            smart_clipping.register()
+            snaxis.register()
         except ValueError:
             pass
 
-    if smart_clipping.__name__ not in bpy.context.preferences.addons:
+    if snaxis.__name__ not in bpy.context.preferences.addons:
         try:
-            bpy.ops.preferences.addon_enable(module=smart_clipping.__name__)
+            bpy.ops.preferences.addon_enable(module=snaxis.__name__)
         except Exception:
             pass
 
@@ -84,10 +84,10 @@ def main():
     clear_scene()
 
     scene = bpy.context.scene
-    scene.smartclip_enabled = True
-    scene.smartclip_target_scope = "VISIBLE"
+    scene.snaxis_enabled = True
+    scene.snaxis_target_scope = "VISIBLE"
 
-    prefs = bpy.context.preferences.addons.get(smart_clipping.__name__)
+    prefs = bpy.context.preferences.addons.get(snaxis.__name__)
     if prefs:
         prefs = prefs.preferences
         prefs.max_vertex_budget = 50000
@@ -112,7 +112,7 @@ def main():
     c2 = add_cube("SC_COL_B", (-5.0, 3.0, 2.0))
     link_only_to_collection(c1, col)
     link_only_to_collection(c2, col)
-    scene.smartclip_target_collection = col
+    scene.snaxis_target_collection = col
 
     bpy.ops.object.select_all(action="DESELECT")
     active.select_set(True)

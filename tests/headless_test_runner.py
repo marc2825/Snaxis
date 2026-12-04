@@ -47,7 +47,7 @@ def _sub(name):
     return importlib.import_module(f"{PACKAGE}.{name}")
 
 
-smart_clipping = importlib.import_module(PACKAGE)
+snaxis = importlib.import_module(PACKAGE)
 detector, ops, utils = _sub("detector"), _sub("ops"), _sub("utils")
 
 
@@ -64,8 +64,8 @@ def _ensure_addon_enabled():
     # Register by import path (the addon is not installed in this Blender).
     # Preferences stay unavailable, so code falls back to its defaults and
     # tests control the budget through _temporary_budget().
-    if not hasattr(bpy.types.Scene, "smartclip_target_scope"):
-        smart_clipping.register()
+    if not hasattr(bpy.types.Scene, "snaxis_target_scope"):
+        snaxis.register()
 
 
 def _clear_scene():
@@ -159,17 +159,17 @@ def _temporary_budget(max_vertex_budget, search_backend=None):
 
 
 def case_scene_properties_registered():
-    assert hasattr(bpy.types.Scene, "smartclip_enabled")
+    assert hasattr(bpy.types.Scene, "snaxis_enabled")
     # Pre-1.2 names must be gone (renamed with a prefix in 1.2)
     assert not hasattr(bpy.types.Scene, "target_scope")
     assert not hasattr(bpy.types.Scene, "target_collection")
-    assert hasattr(bpy.types.Scene, "smartclip_target_scope")
-    assert hasattr(bpy.types.Scene, "smartclip_target_collection")
+    assert hasattr(bpy.types.Scene, "snaxis_target_scope")
+    assert hasattr(bpy.types.Scene, "snaxis_target_collection")
     # The last move's summary is kept in memory, not saved into files (2.0)
-    assert not hasattr(bpy.types.Scene, "smartclip_runtime_info")
-    assert hasattr(bpy.types.Scene, "smartclip_align_x")
-    assert hasattr(bpy.types.Scene, "smartclip_align_y")
-    assert hasattr(bpy.types.Scene, "smartclip_align_z")
+    assert not hasattr(bpy.types.Scene, "snaxis_runtime_info")
+    assert hasattr(bpy.types.Scene, "snaxis_align_x")
+    assert hasattr(bpy.types.Scene, "snaxis_align_y")
+    assert hasattr(bpy.types.Scene, "snaxis_align_z")
 
 
 def case_scope_self():
@@ -178,7 +178,7 @@ def case_scope_self():
     _add_cube("Self_B", (5.0, 0.0, 0.0))
     _select_only(a)
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "SELF"
+    scene.snaxis_target_scope = "SELF"
 
     with _temporary_budget(100000):
         # Object Mode: the whole active object moves -> nothing to snap to.
@@ -208,7 +208,7 @@ def case_scope_selected():
     bpy.context.view_layer.objects.active = active
 
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "SELECTED"
+    scene.snaxis_target_scope = "SELECTED"
 
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -225,7 +225,7 @@ def case_scope_visible_distance_sort():
     _select_only(active)
 
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "VISIBLE"
+    scene.snaxis_target_scope = "VISIBLE"
 
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -244,7 +244,7 @@ def case_budget_fallback_with_cubes():
     for i, name in enumerate(("Budget_C", "Budget_D", "Budget_E", "Budget_F")):
         _create_grid_object(name, (10.0 + 12.0 * i, 0.0, 0.0), 20, 20)     # 400 verts
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
 
     # Budget 200 = B (8) + C: 9 stand-ins + 163 sampled vertices, keeping
     # 20 (3 later objects x 9, capped at a tenth of the budget) for D and E,
@@ -285,8 +285,8 @@ def case_scope_collection():
     _link_to_collection(active, bpy.context.scene.collection)
 
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "COLLECTION"
-    scene.smartclip_target_collection = col_a
+    scene.snaxis_target_scope = "COLLECTION"
+    scene.snaxis_target_collection = col_a
 
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -303,7 +303,7 @@ def case_stress_100k_vertices():
     _select_only(active)
 
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "VISIBLE"
+    scene.snaxis_target_scope = "VISIBLE"
 
     with _temporary_budget(50000):
         start = time.perf_counter()
@@ -319,7 +319,7 @@ def case_stress_100k_vertices():
     assert result.point_count == result.source_vertex_count + 9
     types = {m.point_type for m in result.point_meta}
     assert types == {"POINT", "BOUNDS"}
-    print(f"[smartclip:test] stress build elapsed: {elapsed:.4f}s "
+    print(f"[snaxis:test] stress build elapsed: {elapsed:.4f}s "
           f"(snap points: {result.point_count})")
 
 
@@ -330,7 +330,7 @@ def case_budget_partial_fill():
     _create_grid_object("Part_Grid", (8.0, 0.0, 0.0), 20, 20)       # 400 verts
     _add_cube("Part_Far", (30.0, 0.0, 0.0))                         # 8 verts, farthest
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
 
     with _temporary_budget(108):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -361,7 +361,7 @@ def case_budget_exactly_used_up():
     bpy.context.scene.collection.objects.link(empty)
     empty.location = (20.0, 0.0, 0.0)
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
 
     with _temporary_budget(8):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -388,7 +388,7 @@ def case_budget_exactly_used_up():
         for i, v in enumerate(bm.verts):
             v.select_set(i == 0)
         bmesh.update_edit_mesh(active.data)
-        bpy.context.scene.smartclip_target_scope = "VISIBLE"
+        bpy.context.scene.snaxis_target_scope = "VISIBLE"
         with _temporary_budget(7):
             result = detector.build_spatial_tree(
                 bpy.context, active_obj=active, moving_verts={active: {0}})
@@ -414,8 +414,8 @@ def case_scope_collection_recursive():
     _link_to_collection(child_obj, child)
 
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "COLLECTION"
-    scene.smartclip_target_collection = parent
+    scene.snaxis_target_scope = "COLLECTION"
+    scene.snaxis_target_collection = parent
 
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -427,7 +427,7 @@ def case_edit_mode_sync():
     _clear_scene()
     obj = _add_cube("Edit_Sync", (1.0, 2.0, 3.0))
     _select_only(obj)
-    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.context.scene.snaxis_target_scope = "SELF"
 
     bpy.ops.object.mode_set(mode="EDIT")
     try:
@@ -631,7 +631,7 @@ def case_object_mode_excludes_movers_and_children():
     _add_cube("Mv_Target", (6.0, 0.0, 0.0))
     child.parent = b
     _select_only(a)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
 
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=a,
@@ -648,7 +648,7 @@ def case_evaluated_mesh_targets():
     mod = arrayed.modifiers.new("Array", "ARRAY")
     mod.count = 3
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
 
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
@@ -660,14 +660,14 @@ def case_evaluated_mesh_targets():
 
 
 def _run_move(offset):
-    bpy.ops.view3d.smartclip_move(offset=offset)
+    bpy.ops.view3d.snaxis_move(offset=offset)
 
 
 def case_execute_moves_all_selected():
     _clear_scene()
     scene = bpy.context.scene
-    scene.smartclip_enabled = True
-    scene.smartclip_target_scope = "VISIBLE"
+    scene.snaxis_enabled = True
+    scene.snaxis_target_scope = "VISIBLE"
     parent = _add_cube("Ex_Parent", (0.0, 0.0, 0.0))
     parent.rotation_euler = (0.0, 0.0, 0.7)
     child = _add_cube("Ex_Child", (2.0, 0.0, 0.0))
@@ -706,7 +706,7 @@ def case_execute_moves_all_selected():
 
 def case_execute_zero_scale_parent():
     _clear_scene()
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     parent = _add_cube("Scaled Parent", (0.0, 0.0, 0.0))
     child = _add_cube("Scaled Child", (1.0, 0.0, 0.0))
     child.parent = parent
@@ -725,7 +725,7 @@ def case_execute_zero_scale_parent():
 
 def case_execute_child_of():
     _clear_scene()
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     target = _add_cube("Constraint Target", (0.0, 0.0, 0.0))
     child = _add_cube("Constrained Child", (1.0, 0.0, 0.0))
     constraint = child.constraints.new("CHILD_OF")
@@ -748,8 +748,8 @@ def case_execute_child_of():
 def case_selected_scope_moves_active_only():
     _clear_scene()
     scene = bpy.context.scene
-    scene.smartclip_enabled = True
-    scene.smartclip_target_scope = "SELECTED"
+    scene.snaxis_enabled = True
+    scene.snaxis_target_scope = "SELECTED"
     active = _add_cube("SS_Active", (0.0, 0.0, 0.0))
     child = _add_cube("SS_ActiveChild", (0.0, 3.0, 0.0))
     child.parent = active
@@ -782,7 +782,7 @@ def case_selected_scope_moves_active_only():
 def case_execute_edit_mode_multi_object():
     _clear_scene()
     scene = bpy.context.scene
-    scene.smartclip_enabled = True
+    scene.snaxis_enabled = True
     a = _add_cube("EM_A", (0.0, 0.0, 0.0))
     b = _add_cube("EM_B", (5.0, 0.0, 0.0))
     b.scale = (2.0, 2.0, 2.0)
@@ -853,7 +853,7 @@ def case_pixel_world_size():
 # --- Keymap / scene enable (issue 3) -------------------------------------
 
 def _addon_kmis():
-    return [kmi for _km, kmi in smart_clipping._addon_keymaps]
+    return [kmi for _km, kmi in snaxis._addon_keymaps]
 
 
 def case_keymap_independent_of_scene_enable():
@@ -861,16 +861,16 @@ def case_keymap_independent_of_scene_enable():
     kmis = _addon_kmis()
     assert kmis, "addon keymap items were not registered"
     try:
-        scene.smartclip_enabled = False
+        scene.snaxis_enabled = False
         # Disabling Snaxis in one scene must not switch the shared keymap item
         # off (another scene may have it enabled); poll() blocks the operator
         # instead, so the key press goes on to anything else bound to it.
         assert all(kmi.active for kmi in kmis)
-        assert not smart_clipping.SMARTCLIP_OT_modal_move.poll(bpy.context)
-        scene.smartclip_enabled = True
-        assert smart_clipping.SMARTCLIP_OT_modal_move.poll(bpy.context)
+        assert not snaxis.SNAXIS_OT_modal_move.poll(bpy.context)
+        scene.snaxis_enabled = True
+        assert snaxis.SNAXIS_OT_modal_move.poll(bpy.context)
     finally:
-        scene.smartclip_enabled = True
+        scene.snaxis_enabled = True
 
 
 def case_keymap_own_item_only():
@@ -900,7 +900,7 @@ def case_keymap_own_item_only():
     assert not others, [k.name for k in others]
 
     before = snapshot()
-    smart_clipping.unregister()
+    snaxis.unregister()
     try:
         assert not keymap._addon_keymaps
         left = [i for k in wm.keyconfigs.addon.keymaps for i in k.keymap_items
@@ -908,7 +908,7 @@ def case_keymap_own_item_only():
         assert not left, "unregister left the keymap item behind"
         assert snapshot() == before, "unregister changed other keymap items"
     finally:
-        smart_clipping.register()
+        snaxis.register()
     assert snapshot() == before, "register changed other keymap items"
     assert len(keymap._addon_keymaps) == 1
 
@@ -925,7 +925,7 @@ def case_moving_vertices_do_not_use_budget():
     _clear_scene()
     obj = _create_grid_object("MB_Grid", (0.0, 0.0, 0.0), 20, 20)   # 400 verts
     _select_only(obj)
-    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.context.scene.snaxis_target_scope = "SELF"
     moving = set(range(300))
     bpy.ops.object.mode_set(mode="EDIT")
     try:
@@ -954,7 +954,7 @@ def case_shared_mesh_moving_vertices_excluded():
     bpy.context.scene.collection.objects.link(b)
     bpy.context.view_layer.update()
     _select_only(a)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     bpy.ops.object.mode_set(mode="EDIT")
     try:
         with _temporary_budget(100000):
@@ -975,7 +975,7 @@ def case_shared_mesh_moving_vertices_excluded():
 def case_edit_hidden_vertices_excluded():
     _clear_scene()
     obj = _add_cube("Hidden Vertex", (0.0, 0.0, 0.0))
-    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.context.scene.snaxis_target_scope = "SELF"
     bpy.ops.object.mode_set(mode="EDIT")
     try:
         _edit_select_only_vertex(obj, 0)
@@ -997,7 +997,7 @@ def case_edit_proxy_excludes_moving_and_hidden_vertices():
     _clear_scene()
     obj = _create_grid_object("Edit Proxy", x_verts=10, y_verts=10)
     _select_only(obj)
-    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.context.scene.snaxis_target_scope = "SELF"
     bpy.ops.object.mode_set(mode="EDIT")
     try:
         _edit_select_only_vertex(obj, 0)
@@ -1022,7 +1022,7 @@ def case_budget_caps_total_points():
     for i in range(150):
         _add_cube(f"BC_{i:03d}", (3.0 * i, 0.0, 0.0))
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     with _temporary_budget(100):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
     # Bounding-box stand-ins count against the budget too, so the number of
@@ -1036,7 +1036,7 @@ def case_budget_sampling_covers_mesh():
     active = _add_cube("SC_Active", (0.0, 0.0, 20.0))
     grid = _create_grid_object("SC_Grid", (0.0, 0.0, 0.0), 320, 320)   # 102,400 verts
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     # 102,400 / 320 = 320: a stride sample would take every 320th vertex,
     # i.e. one column of the 320-wide grid.
     with _temporary_budget(320):
@@ -1208,7 +1208,7 @@ def case_edit_selected_scope_includes_active_rest():
     b.select_set(True)
     a.select_set(True)
     bpy.context.view_layer.objects.active = a
-    bpy.context.scene.smartclip_target_scope = "SELECTED"
+    bpy.context.scene.snaxis_target_scope = "SELECTED"
     bpy.ops.object.mode_set(mode="EDIT")       # both are meshes: both enter Edit Mode
     try:
         _edit_select_only_vertex(a, 0)
@@ -1234,7 +1234,7 @@ def case_edit_self_scope_covers_all_edited_meshes():
     b.select_set(True)
     a.select_set(True)
     bpy.context.view_layer.objects.active = a
-    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.context.scene.snaxis_target_scope = "SELF"
     bpy.ops.object.mode_set(mode="EDIT")
     try:
         _edit_select_only_vertex(a, 0)
@@ -1263,8 +1263,8 @@ def case_collection_scope_skips_hidden():
     disabled.hide_viewport = True
     _select_only(active)
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "COLLECTION"
-    scene.smartclip_target_collection = coll
+    scene.snaxis_target_scope = "COLLECTION"
+    scene.snaxis_target_collection = coll
     with _temporary_budget(100000):
         result = detector.build_spatial_tree(bpy.context, active_obj=active)
     # Objects you cannot see are not snap targets (as with All Visible).
@@ -1289,7 +1289,7 @@ def case_non_finite_vertices_dropped():
     obj.data.vertices.foreach_set("co", co.ravel())
     obj.data.update()
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     region, rv3d = _perspective_view((1.0, -12.0, 6.0), (2.0, 0.0, 0.0))
     with warnings.catch_warnings():
         warnings.simplefilter("error")             # numpy RuntimeWarning -> error
@@ -1307,7 +1307,7 @@ def case_execute_skips_non_editable_objects():
     _clear_scene()
     lib_obj = _add_cube("NE_Linked", (2.0, 0.0, 0.0))
     # bpy.app.tempdir: some bundled Pythons (Windows 4.0.2) lack tempfile
-    path = os.path.join(bpy.app.tempdir, "smartclip_lib.blend")
+    path = os.path.join(bpy.app.tempdir, "snaxis_lib.blend")
     bpy.data.libraries.write(path, {lib_obj})
     bpy.data.objects.remove(lib_obj)
     with bpy.data.libraries.load(path, link=True) as (data_from, data_to):
@@ -1316,12 +1316,12 @@ def case_execute_skips_non_editable_objects():
     bpy.context.scene.collection.objects.link(linked)
     bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = linked
-    bpy.context.scene.smartclip_enabled = True
+    bpy.context.scene.snaxis_enabled = True
     assert linked.library is not None
     before = linked.matrix_world.translation.copy()
     # A linked (non-editable) active object with nothing selected: nothing to
     # move, so the operator cancels instead of raising.
-    result = bpy.ops.view3d.smartclip_move(offset=(1.0, 0.0, 0.0))
+    result = bpy.ops.view3d.snaxis_move(offset=(1.0, 0.0, 0.0))
     assert result == {"CANCELLED"}, result
     assert (linked.matrix_world.translation - before).length < 1e-9
 
@@ -1576,7 +1576,7 @@ def case_kdtree_cone_rim():
 
 
 def case_search_backend_setting():
-    prop = smart_clipping.prefs.SMARTCLIP_AddonPreferences.bl_rna.properties["search_backend"]
+    prop = snaxis.prefs.SNAXIS_AddonPreferences.bl_rna.properties["search_backend"]
     # Existing users keep the screen-space grid.
     assert prop.default == utils.SEARCH_GRID, prop.default
     assert [item.identifier for item in prop.enum_items] == list(utils.SEARCH_BACKENDS)
@@ -1597,7 +1597,7 @@ def case_search_backend_setting():
     for i, name in enumerate(("SB_GridA", "SB_GridB", "SB_GridC")):
         _create_grid_object(name, (8.0 + 12.0 * i, 0.0, 0.0), 30, 30)
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     builds = {}
     for backend in (None,) + utils.SEARCH_BACKENDS:
         with _temporary_budget(1000, backend):
@@ -1632,7 +1632,7 @@ def case_kdtree_edit_mode_excludes_moving():
     _clear_scene()
     obj = _create_grid_object("KE_Grid", (0.0, 0.0, 0.0), 12, 12)
     _select_only(obj)
-    bpy.context.scene.smartclip_target_scope = "SELF"
+    bpy.context.scene.snaxis_target_scope = "SELF"
     moving = {0, 1, 2, 13, 14}
     starts = [obj.matrix_world @ obj.data.vertices[i].co for i in sorted(moving)]
     bpy.ops.object.mode_set(mode="EDIT")
@@ -1694,7 +1694,7 @@ def case_move_decisions():
     assert utils.pull_ratio(30.0, 30, 0.35) == 0.0
     assert utils.pull_ratio(45.0, 30, 0.35) == 0.0
 
-    prop = smart_clipping.prefs.SMARTCLIP_AddonPreferences.bl_rna.properties["snap_behavior"]
+    prop = snaxis.prefs.SNAXIS_AddonPreferences.bl_rna.properties["snap_behavior"]
     assert prop.default == utils.SNAP_EXACT, prop.default
 
 
@@ -1737,7 +1737,7 @@ def case_pivot_objects():
     child = _add_cube("Piv_Child", (2.0, 0.0, 0.0))
     other = _add_cube("Piv_Other", (5.0, 0.0, 0.0))
     child.parent = parent
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     bpy.ops.object.select_all(action="DESELECT")
     for obj in (parent, child, other):
         obj.select_set(True)
@@ -1884,7 +1884,7 @@ def case_snap_distance_keys():
     assert step(1, 1) == 2 and step(2, 1) == 3 and step(3, -1) == 2
     assert step(1, -1) == 1 and step(1000, 1) == 1000 and step(990, 3) == 1000
     assert step(30, 0) == 30
-    rna = _sub("prefs").SMARTCLIP_AddonPreferences.bl_rna.properties["snap_distance_px"]
+    rna = _sub("prefs").SNAXIS_AddonPreferences.bl_rna.properties["snap_distance_px"]
     assert (rna.hard_min, rna.hard_max) == (utils.SNAP_DISTANCE_MIN_PX, utils.SNAP_DISTANCE_MAX_PX)
     # On screen it grows with the interface scale
     assert utils.snap_distance_on_screen(30, 2.0) == 60.0
@@ -1910,7 +1910,7 @@ def case_build_summary():
     for i in range(6):
         _create_grid_object(f"BS_Grid{i}", (8.0 + 12.0 * i, 0.0, 0.0), 30, 30)
     _select_only(active)
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    bpy.context.scene.snaxis_target_scope = "VISIBLE"
     with _temporary_budget(1000):
         build = detector.build_spatial_tree(bpy.context, active_obj=active)
     summary = ops.build_summary(build)
@@ -1985,13 +1985,13 @@ def case_translations():
                     want(item.name)
                     want(item.description)
 
-        props(smart_clipping.prefs.SMARTCLIP_AddonPreferences.bl_rna.properties)
-        props(bpy.types.Scene.bl_rna.properties[name] for name in smart_clipping._SCENE_PROPS)
-        for cls in (smart_clipping.SMARTCLIP_OT_modal_move,):
+        props(snaxis.prefs.SNAXIS_AddonPreferences.bl_rna.properties)
+        props(bpy.types.Scene.bl_rna.properties[name] for name in snaxis._SCENE_PROPS)
+        for cls in (snaxis.SNAXIS_OT_modal_move,):
             want(cls.bl_label, "Operator")
             want(cls.bl_description)
             props(cls.bl_rna.properties)
-        for cls in (smart_clipping.SMARTCLIP_PT_panel, smart_clipping.SMARTCLIP_PT_limits):
+        for cls in (snaxis.SNAXIS_PT_panel, snaxis.SNAXIS_PT_limits):
             want(cls.bl_label)
         # Words left to Blender's catalog (status bar, mode lines, sections)
         for word in i18n.BLENDER_WORDS:
@@ -2024,63 +2024,63 @@ def case_redo_keeps_move_settings():
     for obj in (a, b):
         obj.select_set(True)
     bpy.context.view_layer.objects.active = a
-    scene.smartclip_target_scope = "VISIBLE"
-    scene.smartclip_align_x = scene.smartclip_align_y = scene.smartclip_align_z = False
+    scene.snaxis_target_scope = "VISIBLE"
+    scene.snaxis_align_x = scene.snaxis_align_y = scene.snaxis_align_z = False
 
     # The move started with Selected Objects (only the active object moves)
     # and ended with Snap To = Visible Objects and Align Only = Y (A / S).
-    bpy.ops.view3d.smartclip_move(offset=(1.0, 0.0, 0.0), start_scope="SELECTED",
+    bpy.ops.view3d.snaxis_move(offset=(1.0, 0.0, 0.0), start_scope="SELECTED",
                                   final_scope="VISIBLE", final_align=(False, True, False))
     bpy.context.view_layer.update()
     assert (a.matrix_world.translation - Vector((1.0, 0.0, 0.0))).length < 1e-6
     assert (b.matrix_world.translation - Vector((3.0, 0.0, 0.0))).length < 1e-6
-    assert scene.smartclip_target_scope == "VISIBLE"
-    assert (scene.smartclip_align_x, scene.smartclip_align_y, scene.smartclip_align_z) == (
+    assert scene.snaxis_target_scope == "VISIBLE"
+    assert (scene.snaxis_align_x, scene.snaxis_align_y, scene.snaxis_align_z) == (
         False, True, False)
 
     # From a script, with nothing recorded, the scene's settings decide.
-    scene.smartclip_align_y = False
-    bpy.ops.view3d.smartclip_move(offset=(0.0, 1.0, 0.0))
+    scene.snaxis_align_y = False
+    bpy.ops.view3d.snaxis_move(offset=(0.0, 1.0, 0.0))
     bpy.context.view_layer.update()
     assert (b.matrix_world.translation - Vector((3.0, 1.0, 0.0))).length < 1e-6
-    assert not scene.smartclip_align_y
+    assert not scene.snaxis_align_y
 
     # Scripts can pass final_scope without start_scope. The final scope then
     # selects the movers just as if it had already been set in the scene.
-    bpy.ops.view3d.smartclip_move(offset=(0.0, 0.0, 1.0), final_scope="SELECTED")
+    bpy.ops.view3d.snaxis_move(offset=(0.0, 0.0, 1.0), final_scope="SELECTED")
     bpy.context.view_layer.update()
     assert (a.matrix_world.translation - Vector((1.0, 1.0, 1.0))).length < 1e-6
     assert (b.matrix_world.translation - Vector((3.0, 1.0, 0.0))).length < 1e-6
-    assert scene.smartclip_target_scope == "SELECTED"
+    assert scene.snaxis_target_scope == "SELECTED"
 
 
 def case_cancelled_execute_keeps_scene_settings():
     _clear_scene()
     _add_cube("Empty Selection", (0.0, 0.0, 0.0))
     scene = bpy.context.scene
-    scene.smartclip_target_scope = "VISIBLE"
-    scene.smartclip_align_x = scene.smartclip_align_y = scene.smartclip_align_z = False
+    scene.snaxis_target_scope = "VISIBLE"
+    scene.snaxis_align_x = scene.snaxis_align_y = scene.snaxis_align_z = False
     bpy.ops.object.mode_set(mode="EDIT")
     try:
         bpy.ops.mesh.select_all(action="DESELECT")
-        result = bpy.ops.view3d.smartclip_move(offset=(1, 0, 0), start_scope="VISIBLE",
+        result = bpy.ops.view3d.snaxis_move(offset=(1, 0, 0), start_scope="VISIBLE",
                                               final_scope="SELF", final_align=(True, True, True))
         assert result == {"CANCELLED"}, result
-        assert scene.smartclip_target_scope == "VISIBLE"
-        assert not any((scene.smartclip_align_x, scene.smartclip_align_y, scene.smartclip_align_z))
+        assert scene.snaxis_target_scope == "VISIBLE"
+        assert not any((scene.snaxis_align_x, scene.snaxis_align_y, scene.snaxis_align_z))
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
-        scene.smartclip_target_scope = "VISIBLE"
-        scene.smartclip_align_x = scene.smartclip_align_y = scene.smartclip_align_z = False
+        scene.snaxis_target_scope = "VISIBLE"
+        scene.snaxis_align_x = scene.snaxis_align_y = scene.snaxis_align_z = False
 
 
 def case_poll_without_active_object():
     _clear_scene()
     cube = _add_cube("PO_Cube", (0.0, 0.0, 0.0))
     bpy.context.view_layer.objects.active = None
-    assert not smart_clipping.SMARTCLIP_OT_modal_move.poll(bpy.context)
+    assert not snaxis.SNAXIS_OT_modal_move.poll(bpy.context)
     _select_only(cube)
-    assert smart_clipping.SMARTCLIP_OT_modal_move.poll(bpy.context)
+    assert snaxis.SNAXIS_OT_modal_move.poll(bpy.context)
 
 
 CASES = {
@@ -2168,9 +2168,9 @@ def main():
 
     failures = 0
     skipped = 0
-    print(f"[smartclip:test] add-on: {smart_clipping.__name__} "
+    print(f"[snaxis:test] add-on: {snaxis.__name__} "
           f"({'installed' if INSTALLED else 'source folder'}), Blender {bpy.app.version_string}")
-    print("[smartclip:test] running cases:", ", ".join(selected))
+    print("[snaxis:test] running cases:", ", ".join(selected))
     for name in selected:
         fn = CASES[name]
         try:
@@ -2184,7 +2184,7 @@ def main():
             print(f"[FAIL] {name}: {exc}")
             traceback.print_exc()
 
-    print(f"[smartclip:test] summary: passed={len(selected) - failures - skipped} "
+    print(f"[snaxis:test] summary: passed={len(selected) - failures - skipped} "
           f"failed={failures} skipped={skipped}")
     if failures:
         sys.exit(1)

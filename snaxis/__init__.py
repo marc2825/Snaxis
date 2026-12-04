@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Snaxis",
     "author": "marc2825",
-    "version": (2, 3, 1),
+    "version": (3, 0, 0),
     "blender": (4, 0, 0),
     "location": "View3D > Sidebar > Tool > Snaxis",
     "description": "Move with guide lines that snap to nearby vertices, line up coordinates "
@@ -19,8 +19,8 @@ from bpy.props import BoolProperty, EnumProperty, PointerProperty
 
 from . import hud, i18n, keymap, ops
 from .keymap import _addon_keymaps  # noqa: F401  (tests inspect the registered items)
-from .ops import SMARTCLIP_OT_modal_move, remove_all_draw_handlers
-from .prefs import SMARTCLIP_AddonPreferences, get_addon_prefs
+from .ops import SNAXIS_OT_modal_move, remove_all_draw_handlers
+from .prefs import SNAXIS_AddonPreferences, get_addon_prefs
 from .utils import SCOPE_ITEMS
 
 
@@ -34,32 +34,32 @@ class _SidebarPanel:
     bl_category = "Tool"
 
 
-class SMARTCLIP_PT_panel(_SidebarPanel, bpy.types.Panel):
+class SNAXIS_PT_panel(_SidebarPanel, bpy.types.Panel):
     bl_label = "Snaxis"
-    bl_idname = "SMARTCLIP_PT_panel"
+    bl_idname = "SNAXIS_PT_panel"
 
     def draw_header(self, context):
-        self.layout.prop(context.scene, "smartclip_enabled", text="")
+        self.layout.prop(context.scene, "snaxis_enabled", text="")
 
     def draw(self, context):
         layout = self.layout
         scene = context.scene
-        layout.active = scene.smartclip_enabled
+        layout.active = scene.snaxis_enabled
 
         row = layout.row()
         row.scale_y = 1.4
-        row.operator(SMARTCLIP_OT_modal_move.bl_idname, icon="SNAP_ON")
+        row.operator(SNAXIS_OT_modal_move.bl_idname, icon="SNAP_ON")
 
         layout.use_property_split = True
         layout.use_property_decorate = False
         col = layout.column()
-        col.prop(scene, "smartclip_target_scope")
-        if scene.smartclip_target_scope == "COLLECTION":
-            col.prop(scene, "smartclip_target_collection")
+        col.prop(scene, "snaxis_target_scope")
+        if scene.snaxis_target_scope == "COLLECTION":
+            col.prop(scene, "snaxis_target_collection")
         row = col.row(align=True, heading="Align Only")
-        row.prop(scene, "smartclip_align_x", toggle=True)
-        row.prop(scene, "smartclip_align_y", toggle=True)
-        row.prop(scene, "smartclip_align_z", toggle=True)
+        row.prop(scene, "snaxis_align_x", toggle=True)
+        row.prop(scene, "snaxis_align_y", toggle=True)
+        row.prop(scene, "snaxis_align_z", toggle=True)
         prefs = get_addon_prefs(context)
         if prefs is not None:
             col.prop(prefs, "snap_distance_px")
@@ -73,17 +73,17 @@ class SMARTCLIP_PT_panel(_SidebarPanel, bpy.types.Panel):
                       translate=False)
 
 
-class SMARTCLIP_PT_limits(_SidebarPanel, bpy.types.Panel):
+class SNAXIS_PT_limits(_SidebarPanel, bpy.types.Panel):
     bl_label = "Limits and Display"
-    bl_idname = "SMARTCLIP_PT_limits"
-    bl_parent_id = "SMARTCLIP_PT_panel"
+    bl_idname = "SNAXIS_PT_limits"
+    bl_parent_id = "SNAXIS_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw(self, context):
         # Labels above the fields: a sub-panel's label column is too narrow
         # for these names, in Japanese especially.
         layout = self.layout
-        layout.active = context.scene.smartclip_enabled
+        layout.active = context.scene.snaxis_enabled
         prefs = get_addon_prefs(context)
         if prefs is None:
             layout.label(text="Add-on preferences are unavailable", icon="INFO")
@@ -103,7 +103,7 @@ class SMARTCLIP_PT_limits(_SidebarPanel, bpy.types.Panel):
 
 def _menu_entry(self, _context):
     self.layout.separator()
-    self.layout.operator(SMARTCLIP_OT_modal_move.bl_idname, icon="SNAP_ON")
+    self.layout.operator(SNAXIS_OT_modal_move.bl_idname, icon="SNAP_ON")
 
 
 _MENUS = ("VIEW3D_MT_transform_object", "VIEW3D_MT_transform")
@@ -114,19 +114,19 @@ _MENUS = ("VIEW3D_MT_transform_object", "VIEW3D_MT_transform")
 # ======================================================================
 
 _classes = (
-    SMARTCLIP_AddonPreferences,
-    SMARTCLIP_OT_modal_move,
-    SMARTCLIP_PT_panel,
-    SMARTCLIP_PT_limits,
+    SNAXIS_AddonPreferences,
+    SNAXIS_OT_modal_move,
+    SNAXIS_PT_panel,
+    SNAXIS_PT_limits,
 )
 
 _SCENE_PROPS = (
-    "smartclip_enabled",
-    "smartclip_target_scope",
-    "smartclip_target_collection",
-    "smartclip_align_x",
-    "smartclip_align_y",
-    "smartclip_align_z",
+    "snaxis_enabled",
+    "snaxis_target_scope",
+    "snaxis_target_collection",
+    "snaxis_align_x",
+    "snaxis_align_y",
+    "snaxis_align_z",
 )
 
 
@@ -140,27 +140,27 @@ def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
 
-    bpy.types.Scene.smartclip_enabled = BoolProperty(
+    bpy.types.Scene.snaxis_enabled = BoolProperty(
         name="Enable Snaxis",
         description="Use Snaxis in this scene. When off, Move with Guides does not start here",
         default=True,
     )
-    bpy.types.Scene.smartclip_target_scope = EnumProperty(
+    bpy.types.Scene.snaxis_target_scope = EnumProperty(
         name="Snap To",
         description="Which meshes the move snaps to. Press S while moving to switch",
         items=SCOPE_ITEMS,
         default="VISIBLE",
     )
-    bpy.types.Scene.smartclip_target_collection = PointerProperty(
+    bpy.types.Scene.snaxis_target_collection = PointerProperty(
         name="Collection",
         description="Collection to snap to, including its child collections",
         type=bpy.types.Collection,
     )
-    bpy.types.Scene.smartclip_align_x = BoolProperty(
+    bpy.types.Scene.snaxis_align_x = BoolProperty(
         name="X", description=_align_description("X"), default=False)
-    bpy.types.Scene.smartclip_align_y = BoolProperty(
+    bpy.types.Scene.snaxis_align_y = BoolProperty(
         name="Y", description=_align_description("Y"), default=False)
-    bpy.types.Scene.smartclip_align_z = BoolProperty(
+    bpy.types.Scene.snaxis_align_z = BoolProperty(
         name="Z", description=_align_description("Z"), default=False)
 
     for name in _MENUS:

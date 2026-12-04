@@ -4,8 +4,7 @@
 """
 Package the add-on in both formats, from the same sources:
 
-  legacy     ``snaxis-vX.Y.Z.zip``: ``smart_clipping/`` at the zip root (the
-             legacy add-on keeps the module name it had as Smart Clipping),
+  legacy     ``snaxis-vX.Y.Z.zip``: ``snaxis/`` at the zip root,
              for Preferences > Add-ons > Install from Disk on Blender 4.0+
              (it has no manifest, so Blender 4.2+ installs it as a legacy
              add-on too)
@@ -18,7 +17,7 @@ What goes in is an explicit list, so nothing else can slip in:
 
   - the files of ``snaxis/`` tracked by git whose suffix is in
     SOURCE_SUFFIXES (untracked files, caches and local settings never go in)
-  - the ``smart_clipping/`` directory entry in the legacy ZIP
+  - the ``snaxis/`` directory entry in the legacy ZIP
   - ``snaxis/blender_manifest.toml``, in the extension only
   - the repository's LICENSE
   - a tracked file of any other kind stops the build until the lists say
@@ -30,7 +29,7 @@ optional and must match it.  Each ZIP gets a ``.sha256`` next to it.
 
 Usage:
   python scripts/package_addon.py [--format legacy|extension|all]
-  python scripts/package_addon.py --version 2.1.0
+  python scripts/package_addon.py --version 3.0.0
 """
 
 from __future__ import annotations
@@ -45,9 +44,8 @@ from pathlib import Path, PurePosixPath
 from versioning import (ADDON_DIR, LEGACY_MODULE, MANIFEST, read_bl_info_version,
                         read_manifest_version)
 
-# The ZIPs are named after the product; the legacy add-on's module (the
-# folder in its ZIP) is LEGACY_MODULE, not the source folder, so that installing over an older version
-# keeps the user's preferences.
+# The ZIPs follow the product name. LEGACY_MODULE determines the installed
+# folder name that Blender uses for legacy add-on preferences.
 PRODUCT = "snaxis"
 LEGACY = "legacy"
 EXTENSION = "extension"

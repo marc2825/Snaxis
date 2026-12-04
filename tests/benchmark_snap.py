@@ -367,7 +367,10 @@ def scene_build(impl, backend, verts_per_side, budget):
     bm.to_mesh(mesh)
     bm.free()
     bpy.context.view_layer.objects.active = active
-    bpy.context.scene.smartclip_target_scope = "VISIBLE"
+    scene = bpy.context.scene
+    scope_property = ("snaxis_target_scope" if hasattr(scene, "snaxis_target_scope")
+                      else "smartclip_target_scope")
+    setattr(scene, scope_property, "VISIBLE")
 
     det = impl.detector
     original = det.get_addon_prefs
