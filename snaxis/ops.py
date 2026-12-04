@@ -25,13 +25,14 @@ it is cancelled, like Blender's own transform.
 import traceback
 from collections import namedtuple
 
-import bmesh
 import bpy
 from bpy.props import BoolVectorProperty, FloatVectorProperty, StringProperty
 from mathutils import Vector
 
 from . import detector, drawing, hud
 from .i18n import rpt, tip
+from .movement import (EditMoveTooLarge, constrained_drag, gather_movers,
+                       has_moving_ancestor, pivot_objects, restore_movers)
 from .prefs import get_addon_prefs
 from .utils import (
     DEFAULT_SNAP_BEHAVIOR,
@@ -53,10 +54,12 @@ from .utils import (
     snap_distance_steps,
     snap_rule,
     step_snap_distance,
-    world_to_local_matrix,
-    world_to_location_matrix,
     world_to_screen,
 )
+
+_MOVE_ERROR = "Move with Guides stopped because of an internal error (see the system console)"
+_MOVE_MEMORY_ERROR = "Not enough memory for this Snaxis move"
+_EDIT_LIMIT_ERROR = "Too many selected vertices for one Snaxis move"
 
 # The 3D search radius covers half the viewport at the depth of the moving
 # point, so it follows the view scale.  The screen-pixel filter
@@ -152,37 +155,18 @@ def passes_to_navigation(context, event) -> bool:
 # module level so unregister() can remove leftovers even if an operator
 # instance died without cleaning up.
 _live_draw_handles: list = []
-# Movers of moves in progress, and the settings (scene, values) each move
-# started with.  Unregistering the operator class drops its running modal
-# handler without calling cancel(), so unregister() restores these itself.
-_running_moves: list = []
-_running_settings: dict = {}   # id(movers) -> (scene, settings at start)
+# The callable status bar is shared across Blender windows.
+_running_move = None
 
 
 def remove_all_draw_handlers():
     """Undo moves in progress, remove every draw handler and give the status
     bar back (used on unregister)."""
-    if _running_moves:
-        _clear_status(getattr(bpy.context, "workspace", None))
-    for movers in list(_running_moves):
-        for mover in movers:
-            try:
-                mover.restore()
-            except Exception:
-                traceback.print_exc()
-    for scene, settings in list(_running_settings.values()):
-        try:
-            _write_settings(scene, settings)
-        except (ReferenceError, AttributeError, TypeError):
-            pass
-    _running_moves.clear()
-    _running_settings.clear()
-    for handle in _live_draw_handles:
-        try:
-            bpy.types.SpaceView3D.draw_handler_remove(handle, "WINDOW")
-        except (ValueError, RuntimeError):
-            pass
-    _live_draw_handles.clear()
+    if _running_move is not None:
+        _running_move.cancel(bpy.context)
+    for handle in _live_draw_handles[:]:
+        _remove_handler(handle)
+    _last_builds.clear()
 
 
 def _add_handler(callback, op, draw_type):
@@ -198,166 +182,6 @@ def _remove_handler(handle):
         pass
     if handle in _live_draw_handles:
         _live_draw_handles.remove(handle)
-
-
-# ----------------------------------------------------------------------
-# Movers: what gets translated, and how to undo it
-# ----------------------------------------------------------------------
-
-class _ObjectMover:
-    """Translates one object; `location` lives in its parent space."""
-
-    __slots__ = ("obj", "init_loc", "to_loc", "lock")
-
-    def __init__(self, obj):
-        self.obj = obj
-        self.init_loc = obj.location.copy()
-        self.to_loc = world_to_location_matrix(obj)
-        self.lock = tuple(obj.lock_location)
-
-    def apply(self, delta_world: Vector):
-        delta = self.to_loc @ delta_world
-        for i, locked in enumerate(self.lock):
-            if locked:
-                delta[i] = 0.0
-        self.obj.location = self.init_loc + delta
-
-    def restore(self):
-        self.obj.location = self.init_loc
-
-
-class _EditMover:
-    """Translates the selected vertices of one mesh in Edit Mode."""
-
-    __slots__ = ("obj", "init_cos", "to_local", "to_world")
-
-    def __init__(self, obj, init_cos):
-        self.obj = obj
-        self.init_cos = init_cos  # {lookup-table index: local co}
-        self.to_world = obj.matrix_world.to_3x3()
-        self.to_local = world_to_local_matrix(self.to_world)
-
-    def _write(self, delta_local: Vector):
-        bm = bmesh.from_edit_mesh(self.obj.data)
-        bm.verts.ensure_lookup_table()
-        for idx, orig in self.init_cos.items():
-            bm.verts[idx].co = orig + delta_local
-        bmesh.update_edit_mesh(self.obj.data, loop_triangles=False, destructive=False)
-
-    def apply(self, delta_world: Vector) -> Vector:
-        delta_local = self.to_local @ delta_world
-        self._write(delta_local)
-        return self.to_world @ delta_local
-
-    def restore(self):
-        self._write(Vector((0.0, 0.0, 0.0)))
-
-
-def _edit_mode_objects(context):
-    """Meshes in Edit Mode, active first, one per mesh datablock."""
-    candidates = list(getattr(context, "objects_in_mode_unique_data", None) or [])
-    active = context.active_object
-    if active is not None and active.mode == "EDIT" and active.type == "MESH":
-        candidates.insert(0, active)
-    seen = set()
-    result = []
-    for obj in candidates:
-        if obj.type != "MESH" or obj.mode != "EDIT":
-            continue
-        key = obj.data.as_pointer()
-        if key not in seen:
-            seen.add(key)
-            result.append(obj)
-    return result
-
-
-def _has_moving_ancestor(obj, moving_ptrs) -> bool:
-    parent = obj.parent
-    while parent is not None:
-        if parent.as_pointer() in moving_ptrs:
-            return True
-        parent = parent.parent
-    return False
-
-
-def gather_movers(context, scope=None):
-    """Return ``(pivot_world, movers)`` for the current selection.
-
-    Object Mode: every selected editable object (falling back to the active
-    one); children of a moving parent are left to the parent.  With Snap To
-    set to Selected Objects only the active object moves, because the other
-    selected objects are what it snaps to.  The pivot is the active object's
-    origin when it moves, otherwise the median origin.  *scope* overrides
-    the scene's Snap To for this decision (a redo uses the move's own).
-
-    Edit Mode: the selected vertices of every mesh in Edit Mode; the pivot
-    is their median point.  ``movers`` is empty when nothing would move.
-    See pivot_objects() for where the pivot is once the movers moved.
-    """
-    # matrix_world can be stale (right after undo, or when a script changed
-    # transforms); the parent-space conversion relies on it.
-    context.view_layer.update()
-    active = context.active_object
-
-    if context.mode == "EDIT_MESH":
-        movers = []
-        world_sum = Vector((0.0, 0.0, 0.0))
-        count = 0
-        for obj in _edit_mode_objects(context):
-            bm = bmesh.from_edit_mesh(obj.data)
-            bm.verts.ensure_lookup_table()
-            # Lookup-table positions (BMVert.index may be dirty after edits);
-            # they match mesh.vertices order once the edit mesh is flushed.
-            sel = {i: v.co.copy() for i, v in enumerate(bm.verts) if v.select}
-            if not sel:
-                continue
-            mw = obj.matrix_world
-            for co in sel.values():
-                world_sum += mw @ co
-            count += len(sel)
-            movers.append(_EditMover(obj, sel))
-        pivot = world_sum / count if count else Vector((0.0, 0.0, 0.0))
-        return pivot, movers
-
-    selected = list(context.selected_editable_objects)
-    if not scope:
-        scope = getattr(context.scene, "snaxis_target_scope", None)
-    snaps_to_selection = scope == "SELECTED"
-    active_editable = active is not None and active in list(context.editable_objects)
-    if active_editable and (snaps_to_selection or not selected):
-        selected = [active]
-    elif snaps_to_selection:
-        selected = []
-    moving_ptrs = {obj.as_pointer() for obj in selected}
-    roots = [obj for obj in selected if not _has_moving_ancestor(obj, moving_ptrs)]
-    movers = [_ObjectMover(obj) for obj in roots]
-    if not movers:
-        return Vector((0.0, 0.0, 0.0)), movers
-
-    active_moves = active is not None and (
-        active.as_pointer() in moving_ptrs or _has_moving_ancestor(active, moving_ptrs)
-    )
-    if active_moves:
-        pivot = active.matrix_world.translation.copy()
-    else:
-        pivot = sum((m.obj.matrix_world.translation for m in movers), Vector()) / len(movers)
-    return pivot, movers
-
-
-def pivot_objects(context, movers) -> list:
-    """Objects whose evaluated origins give the pivot (Object Mode), or [].
-
-    The active object when it moves (itself or with a moving parent), else
-    every moving object (the median origin), as in gather_movers().
-    """
-    if context.mode == "EDIT_MESH" or not movers:
-        return []
-    active = context.active_object
-    moving = {m.obj.as_pointer() for m in movers}
-    if active is not None and (active.as_pointer() in moving
-                               or _has_moving_ancestor(active, moving)):
-        return [active]
-    return [m.obj for m in movers]
 
 
 def reached(position: Vector, target: Vector, pixel_size=None) -> bool:
@@ -394,9 +218,16 @@ def build_summary(build) -> BuildSummary:
 def last_build(scene) -> "BuildSummary | None":
     """What the last move in *scene* collected, or None."""
     try:
-        return _last_builds.get(scene.as_pointer())
+        key = scene.as_pointer()
+        entry = _last_builds.get(key)
+        if entry is not None:
+            # A reference to a removed scene is invalid even if Blender
+            # assigns the same address to another scene later.
+            if entry[0].as_pointer() == key:
+                return entry[1]
     except ReferenceError:
-        return None
+        pass
+    return None
 
 
 _SETTING_PROPS = ("snaxis_target_scope", "snaxis_align_x", "snaxis_align_y",
@@ -413,19 +244,29 @@ def _write_settings(scene, values):
             setattr(scene, name, value)
 
 
+def _restore_settings(scene, values):
+    if values is None:
+        return
+    for name, value in zip(_SETTING_PROPS, values):
+        try:
+            if getattr(scene, name) != value:
+                setattr(scene, name, value)
+        except (ReferenceError, AttributeError, TypeError, ValueError, RuntimeError):
+            continue
+
+
 def _align_axes(scene) -> frozenset:
     return frozenset(axis for axis in ("X", "Y", "Z")
                      if getattr(scene, f"snaxis_align_{axis.lower()}", False))
 
 
-def _tag_redraw_view3d(context):
-    """Redraw the 3D Views, sidebars included (settings changed mid-move)."""
-    screen = getattr(context, "screen", None)
-    if screen is None:
-        return
-    for area in screen.areas:
-        if area.type == "VIEW_3D":
-            area.tag_redraw()
+def _tag_redraw_view3d(context, scene):
+    """Redraw the guides and sidebars in every window showing the scene."""
+    for window in context.window_manager.windows:
+        if window.scene == scene:
+            for area in window.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.tag_redraw()
 
 
 # ----------------------------------------------------------------------
@@ -465,37 +306,38 @@ def status_draw_fn(behavior):
 
 
 def _set_status(context, behavior):
-    """Show the move's keys in the status bar; returns the workspace used."""
-    workspace = getattr(context, "workspace", None)
+    """Show the move's keys only in its own window and workspace."""
+    from bl_ui.space_statusbar import STATUSBAR_HT_header
+
+    window, workspace = context.window, context.workspace
     if workspace is None:
         return None
-    try:
-        workspace.status_text_set(status_draw_fn(behavior))
-    except (TypeError, AttributeError, RuntimeError):
-        try:
-            workspace.status_text_set(hud.status_text(behavior))
-        except (TypeError, AttributeError, RuntimeError):
-            return None
-    return workspace
+    previous = STATUSBAR_HT_header.draw
+    draw_move = status_draw_fn(behavior)
+
+    def draw(header, current):
+        if current.window == window and current.workspace == workspace:
+            draw_move(header, current)
+        else:
+            previous(header, current)
+
+    workspace.status_text_set(draw)
+    return workspace, draw, previous
 
 
-def _clear_status(workspace):
-    """Give the status bar back, even if *workspace* is gone."""
-    for ws in (workspace, getattr(bpy.context, "workspace", None)):
-        if ws is None:
-            continue
+def _clear_status(status):
+    if status is None:
+        return
+    from bl_ui.space_statusbar import STATUSBAR_HT_header
+
+    workspace, draw, previous = status
+    if STATUSBAR_HT_header.draw is draw:
         try:
-            ws.status_text_set(None)
-            return
-        except (ReferenceError, AttributeError, RuntimeError, TypeError):
-            continue
-    try:
-        from bl_ui.space_statusbar import STATUSBAR_HT_header
-        original = getattr(STATUSBAR_HT_header, "_draw_orig", None)
-        if original is not None:
-            STATUSBAR_HT_header.draw = original
-    except ImportError:
-        pass
+            workspace.status_text_set(None)
+        except (ReferenceError, AttributeError, RuntimeError):
+            pass
+        finally:
+            STATUSBAR_HT_header.draw = previous
 
 
 # ----------------------------------------------------------------------
@@ -528,6 +370,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
     # undoes first) and Repeat Last do what the move did: Snap To at the
     # start decides what moves, and the A / S settings the move ended with
     # are kept.  Empty when the operator is called from a script.
+    start_mode: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     start_scope: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     final_scope: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     final_align: BoolVectorProperty(size=3, options={"HIDDEN", "SKIP_SAVE"})
@@ -535,6 +378,8 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
     # ------------------------------------------------------------------ poll
     @classmethod
     def poll(cls, context):
+        if _running_move is not None:
+            return _poll_fail(cls, "Finish the current Snaxis move first")
         scene = context.scene
         if not getattr(scene, "snaxis_enabled", False):
             return _poll_fail(cls, "Snaxis is turned off for this scene")
@@ -542,32 +387,61 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         if obj is None:
             return _poll_fail(cls, "Needs an active object")
         if context.mode == "OBJECT":
-            return True
+            return (bool(context.selected_editable_objects) or obj in context.editable_objects
+                    or _poll_fail(cls, "Nothing selected to move"))
         if context.mode == "EDIT_MESH" and obj.type == "MESH":
             return True
         return _poll_fail(cls, "Works in Object Mode and mesh Edit Mode")
 
     # ------------------------------------------------------------- execute
     def execute(self, context):
-        final_scope = self.final_scope if self.final_scope in SCOPE_NAMES else None
-        _pivot, movers = gather_movers(context, scope=self.start_scope or final_scope)
-        if not movers:
-            self.report({"WARNING"}, rpt("Nothing selected to move"))
+        if not self.poll(context):
             return {"CANCELLED"}
-        delta = Vector(self.offset)
-        for mover in movers:
-            mover.apply(delta)
-        if final_scope:
-            try:
+        if self.start_mode and self.start_mode != context.mode:
+            self.report({"WARNING"}, rpt("Repeat this move in the mode it started in"))
+            return {"CANCELLED"}
+
+        final_scope = self.final_scope if self.final_scope in SCOPE_NAMES else None
+        movers, attempted, settings = [], 0, None
+        try:
+            if final_scope:
+                settings = _read_settings(context.scene)
+            _pivot, movers = gather_movers(context, scope=self.start_scope or final_scope)
+            if not movers:
+                self.report({"WARNING"}, rpt("Nothing selected to move"))
+                return {"CANCELLED"}
+            delta = Vector(self.offset)
+            for attempted, mover in enumerate(movers, 1):
+                mover.apply(delta)
+            if final_scope:
                 _write_settings(context.scene, (final_scope, *self.final_align))
-            except (TypeError, ValueError, AttributeError):
-                pass
+            self.start_mode = context.mode
+        except Exception as exc:
+            restore_movers(movers, attempted)
+            _restore_settings(context.scene, settings)
+            self._report_failure(exc)
+            return {"CANCELLED"}
         return {"FINISHED"}
 
     # -------------------------------------------------------------- invoke
     def invoke(self, context, event):
-        self._init_state()
+        global _running_move
+        self._init_state(context)
+        try:
+            if not self._prepare_move(context, event):
+                self._finish(context)
+                return {"CANCELLED"}
+            self._add_draw_handlers()
+            self._status = _set_status(context, self._behavior)
+            self._add_modal_handler(context)
+        except Exception as exc:
+            self.cancel(context)
+            self._report_failure(exc)
+            return {"CANCELLED"}
+        _running_move = self
+        return {"RUNNING_MODAL"}
 
+    def _prepare_move(self, context, event):
         scene = context.scene
         self._active_obj = context.active_object
         self._is_edit = context.mode == "EDIT_MESH"
@@ -587,7 +461,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self._region, self._rv3d = _resolve_region(context)
         if not self._region or not self._rv3d:
             self.report({"WARNING"}, rpt("Move with Guides needs a 3D Viewport"))
-            return {"CANCELLED"}
+            return False
         self.region_pointer = self._region.as_pointer()
         # The view matrices are refreshed when the region redraws; make sure
         # they match the current view (e.g. after a script changed it).
@@ -598,7 +472,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         if not self._movers:
             self.report({"WARNING"}, rpt("Select at least one vertex") if self._is_edit
                         else rpt("Nothing selected to move"))
-            return {"CANCELLED"}
+            return False
 
         # Mouse start
         self._start_mouse = _event_to_region(event, self._region)
@@ -609,7 +483,10 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self._start_mouse_world = screen_to_world(
             self._region, self._rv3d, self._start_mouse, self._start_world,
         )
-        self._view_matrix = self._rv3d.perspective_matrix.copy()
+        if self._start_mouse_world is None:
+            self.report({"WARNING"}, rpt("Could not project the mouse in this viewport"))
+            return False
+        self._view_matrix = self._view_key()
 
         # Collect the snap points (heavy work happens here, once per Snap To).
         # Moving geometry is excluded so it can never snap to itself.
@@ -617,39 +494,44 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self.align_axes = _align_axes(scene)
         self._rebuild(context)
         self._update_labels(context)
-
-        self._add_draw_handlers()
-        context.window_manager.modal_handler_add(self)
-        _running_moves.append(self._movers)
-        _running_settings[id(self._movers)] = (scene, self._settings_at_start)
-        self._workspace = _set_status(context, self._behavior)
-        return {"RUNNING_MODAL"}
+        return True
 
     # --------------------------------------------------------------- modal
     def modal(self, context, event):
         try:
+            if (self._done or context.window != self._window or context.scene != self._scene
+                    or context.workspace != self._workspace or context.area != self._area
+                    or context.mode != self._mode):
+                self.cancel(context)
+                return {"CANCELLED"}
             return self._handle_event(context, event)
-        except Exception:
+        except Exception as exc:
             # Never leave a half-moved selection or orphaned draw handlers.
-            traceback.print_exc()
-            self.report({"ERROR"}, rpt("Move with Guides stopped because of an internal error "
-                                       "(see the system console)"))
-            self._safe_restore()
-            self._restore_settings(context)
-            self._finish(context)
+            self.cancel(context)
+            self._report_failure(exc, unexpected_level="ERROR")
             return {"CANCELLED"}
 
     def cancel(self, context):
-        self._safe_restore()
-        self._restore_settings(context)
+        if self._done:
+            return
+        if self._movement_applied:
+            restore_movers(self._movers)
+        _restore_settings(self._scene, self._settings_at_start)
         self._finish(context)
+
+    def _report_failure(self, exc, unexpected_level="WARNING"):
+        if isinstance(exc, EditMoveTooLarge):
+            self.report({"WARNING"}, rpt(_EDIT_LIMIT_ERROR))
+        elif isinstance(exc, MemoryError):
+            self.report({"WARNING"}, rpt(_MOVE_MEMORY_ERROR))
+        else:
+            traceback.print_exc()
+            self.report({unexpected_level}, rpt(_MOVE_ERROR))
 
     def _handle_event(self, context, event):
         # Cancel with Esc or RMB, as in Blender's own transform
         if event.type in {"ESC", "RIGHTMOUSE"} and event.value == "PRESS":
-            self._restore()
-            self._restore_settings(context)
-            self._finish(context)
+            self.cancel(context)
             return {"CANCELLED"}
 
         # Confirm
@@ -667,6 +549,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             if moved or changed:
                 self.offset = (self.applied_world - self._start_world if moved
                                else Vector((0.0, 0.0, 0.0)))
+                self.start_mode = self._mode
                 self.start_scope = self._settings_at_start[0]
                 self.final_scope = scene.snaxis_target_scope
                 self.final_align = tuple(getattr(scene, f"snaxis_align_{a}")
@@ -705,16 +588,18 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             return {"RUNNING_MODAL"}
 
         pressed = event.value == "PRESS" and not getattr(event, "is_repeat", False)
+        modified = event.ctrl or event.alt or event.oskey or getattr(event, "hyper", False)
 
         # Axis / plane constraint toggle (like G then X / Shift+X)
-        if pressed and event.type in _AXIS_KEYS:
+        if pressed and not modified and event.type in _AXIS_KEYS:
+            self._sync_view()
             self._toggle_constraint(event.type, plane=event.shift)
+            self._movement_at_view = apply_constraint(self._raw_at_view, self.constraint_mode)
             self._do_snap(context)
             return {"RUNNING_MODAL"}
 
         # A: Align Only, S: Snap To
-        if pressed and event.type in {"A", "S"} and not (event.shift or event.alt
-                                                         or event.oskey):
+        if pressed and not (modified or event.shift) and event.type in {"A", "S"}:
             if event.type == "A":
                 self._cycle_align(context)
             else:
@@ -728,7 +613,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     # ------------------------------------------------- internal helpers
-    def _init_state(self):
+    def _init_state(self, context):
         self._active_obj = None
         self._is_edit = False
         self._build = None
@@ -736,13 +621,22 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self._rv3d = None
         self._movers = []
         self._pivot_objects = []
-        self._workspace = None
+        self._window = context.window
+        self._workspace = context.workspace
+        self._scene = context.scene
+        self._area = context.area
+        self._mode = context.mode
+        self._status = None
+        self._done = False
+        self._movement_applied = False
 
         self._start_mouse = Vector((0.0, 0.0))
         self._last_mouse = Vector((0.0, 0.0))
         self._solved_mouse = Vector((0.0, 0.0))  # mouse used by the last solve
         self._start_world = Vector((0.0, 0.0, 0.0))
         self._start_mouse_world = Vector((0.0, 0.0, 0.0))
+        self._raw_at_view = Vector((0.0, 0.0, 0.0))
+        self._movement_at_view = Vector((0.0, 0.0, 0.0))
         self._raw_movement = Vector((0.0, 0.0, 0.0))  # before constraints
         self._view_matrix = None
 
@@ -785,20 +679,19 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self._handle_2d = None
 
     def _rebuild(self, context):
-        """Snap points for the current Snap To: collected once per move.
-
-        Nothing they come from can change during a move (the move takes
-        every event), so the points of a Snap To used before are kept.
-        """
+        """Keep one world-coordinate snapshot per scope during this move."""
         scene = context.scene
-        collection = scene.snaxis_target_collection
-        key = (scene.snaxis_target_scope,
-               collection.as_pointer() if collection is not None else 0)
-        if key not in self._builds:
+        scope = scene.snaxis_target_scope
+        collection = scene.snaxis_target_collection if scope == "COLLECTION" else None
+        cached = self._builds.get(scope)
+        if self._build is not None and (cached is None or self._build is not cached[1]
+                                        or cached[0] != collection):
+            detector.release_search(self._build)
+        if cached is None or cached[0] != collection:
             if self._is_edit:
                 build = detector.build_spatial_tree(
                     context, active_obj=self._active_obj,
-                    moving_verts={m.obj: set(m.init_cos) for m in self._movers},
+                    moving_verts={m.obj: m.init_cos.keys() for m in self._movers},
                     view=(self._region, self._rv3d),
                 )
             else:
@@ -807,9 +700,11 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                     exclude_objects=[m.obj for m in self._movers],
                     view=(self._region, self._rv3d),
                 )
-            self._builds[key] = (build, build_summary(build))
-        self._build, summary = self._builds[key]
-        _last_builds[scene.as_pointer()] = summary
+            cached = self._builds[scope] = (collection, build, build_summary(build))
+        _, self._build, summary = cached
+        for key in _last_builds.keys() - {item.as_pointer() for item in bpy.data.scenes}:
+            del _last_builds[key]
+        _last_builds[scene.as_pointer()] = (scene, summary)
         self.limit_exceeded = summary.limit_exceeded
         if summary.points:
             self._empty_reason = None
@@ -817,14 +712,6 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self._empty_reason = hud.empty_reason(
                 scene.snaxis_target_scope, self._is_edit,
                 scene.snaxis_target_collection is not None)
-
-    def _restore_settings(self, context):
-        if self._settings_at_start is None:
-            return
-        try:
-            _write_settings(context.scene, self._settings_at_start)
-        except (ReferenceError, AttributeError, TypeError):
-            pass
 
     # ------------------------------------------------ constraint toggle
     def _toggle_constraint(self, axis_key: str, plane: bool):
@@ -859,7 +746,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             prop = f"snaxis_align_{axis.lower()}"
             if getattr(scene, prop) != (axis in axes):
                 setattr(scene, prop, axis in axes)
-        _tag_redraw_view3d(context)
+        _tag_redraw_view3d(context, scene)
 
     def _cycle_scope(self, context):
         scene = context.scene
@@ -869,14 +756,14 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             moving = {m.obj.as_pointer() for m in self._movers}
             has_other_selected = any(
                 obj.type == "MESH" and obj.as_pointer() not in moving
-                and not _has_moving_ancestor(obj, moving)
+                and not has_moving_ancestor(obj, moving)
                 for obj in context.selected_objects)
         scope = next_scope(scene.snaxis_target_scope, self._is_edit,
                            scene.snaxis_target_collection is not None, has_other_selected)
         if scope != scene.snaxis_target_scope:
             scene.snaxis_target_scope = scope
             self._rebuild(context)
-        _tag_redraw_view3d(context)
+        _tag_redraw_view3d(context, scene)
 
     def _change_snap_distance(self, context, steps):
         value = step_snap_distance(self.snap_distance, steps)
@@ -898,6 +785,9 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                 pass
 
     # ----------------------------------------------------- view changes
+    def _view_key(self):
+        return self._rv3d.perspective_matrix.copy(), self._region.width, self._region.height
+
     def _sync_view(self):
         """Re-anchor mouse tracking after the user navigated the viewport.
 
@@ -905,14 +795,16 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         zoom the old anchor no longer matches and the selection would jump.
         Rebase the anchor so the free position stays continuous.
         """
-        current = self._rv3d.perspective_matrix
-        if self._view_matrix is not None and current == self._view_matrix:
+        current = self._view_key()
+        if current == self._view_matrix:
             return
-        self._view_matrix = current.copy()
-        mouse_world = screen_to_world(
+        self._view_matrix = current
+        self._start_mouse_world = screen_to_world(
             self._region, self._rv3d, self._solved_mouse, self._start_world,
         )
-        self._start_mouse_world = mouse_world - self._raw_movement
+        self._raw_at_view = self._raw_movement.copy()
+        if self.free_world is not None:
+            self._movement_at_view = self.free_world - self._start_world
 
     def _query_radius(self) -> float:
         px = pixel_world_size(self._region, self._rv3d, self.free_world)
@@ -929,9 +821,13 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         mouse_world = screen_to_world(
             self._region, self._rv3d, self._last_mouse, self._start_world,
         )
+        if mouse_world is None or self._start_mouse_world is None:
+            raise ValueError("Could not project the mouse in this viewport")
         self._solved_mouse = self._last_mouse.copy()
-        self._raw_movement = mouse_world - self._start_mouse_world
-        movement = apply_constraint(self._raw_movement, self.constraint_mode)
+        self._raw_movement = self._raw_at_view + mouse_world - self._start_mouse_world
+        movement = self._movement_at_view + constrained_drag(
+            self._start_mouse_world, mouse_world, self._start_world, self._rv3d, self.constraint_mode,
+        )
         self.free_world = self._start_world + movement
 
         # Use the projected vertex/object position for screen-space filtering,
@@ -988,6 +884,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         else:
             self.applied_world = self.free_world.copy()
 
+        self._movement_applied = True
         self.pivot_world = self._apply_movement(context, self.applied_world - self._start_world)
 
         if cand is None:
@@ -1001,8 +898,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self.snap_state = STATE_PROJECTED
         self._update_labels(context)
 
-        if context.area:
-            context.area.tag_redraw()
+        _tag_redraw_view3d(context, scene)
 
     def _apply_movement(self, context, delta) -> Vector:
         """Move the selection and return the resulting world-space pivot."""
@@ -1028,17 +924,6 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             return total / len(self._pivot_objects)
         except ReferenceError:
             return self.applied_world.copy()
-
-    def _restore(self):
-        for mover in self._movers:
-            mover.restore()
-
-    def _safe_restore(self):
-        for mover in self._movers:
-            try:
-                mover.restore()
-            except Exception:
-                traceback.print_exc()
 
     def _update_labels(self, context):
         scene = context.scene
@@ -1071,6 +956,10 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self._handle_2d = _add_handler(drawing.draw_2d, self, "POST_PIXEL")
         self.draw_enabled = True
 
+    def _add_modal_handler(self, context):
+        if not context.window_manager.modal_handler_add(self):
+            raise RuntimeError("Could not install the Snaxis modal handler")
+
     def _remove_draw_handlers(self):
         self.draw_enabled = False
         if self._handle_3d is not None:
@@ -1081,15 +970,20 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self._handle_2d = None
 
     def _finish(self, context):
+        global _running_move
+        if self._done:
+            return
+        self._done = True
         self._remove_draw_handlers()
-        _clear_status(self._workspace)
-        self._workspace = None
-        if any(m is self._movers for m in _running_moves):
-            _running_moves[:] = [m for m in _running_moves if m is not self._movers]
-        _running_settings.pop(id(self._movers), None)
-        _tag_redraw_view3d(context)
-        if context.area:
-            context.area.tag_redraw()
+        _clear_status(self._status)
+        self._status = None
+        if _running_move is self:
+            _running_move = None
+        self._movers.clear()
+        self._pivot_objects.clear()
+        self._builds.clear()
+        self._build = None
+        _tag_redraw_view3d(context, self._scene)
 
 
 # ------------------------------------------------------------------
@@ -1112,7 +1006,8 @@ def _resolve_region(context):
 
     area = context.area
     if area and area.type == "VIEW_3D":
-        for r in area.regions:
+        # In Quad View, region_3d belongs to the last WINDOW region.
+        for r in reversed(list(area.regions)):
             if r.type == "WINDOW":
                 sd = context.space_data
                 if sd and sd.type == "VIEW_3D":

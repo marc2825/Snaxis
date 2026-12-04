@@ -303,10 +303,28 @@ def _overlap_insets(area, region):
 # 3-D overlay (POST_VIEW)
 # ------------------------------------------------------------------
 
+def _visible_in_view(obj, context):
+    return obj.visible_get(view_layer=context.view_layer, viewport=context.space_data)
+
+
+def _show_guides(op, context):
+    return (op.draw_enabled and context.scene == op._scene
+            and any(_visible_in_view(mover.obj, context) for mover in op._movers))
+
+
+def _visible_candidate(op, context):
+    candidate = op.current_candidate
+    if candidate is not None:
+        obj = context.view_layer.objects.get(candidate.target_name)
+        if obj is not None and _visible_in_view(obj, context):
+            return candidate
+    return None
+
+
 def draw_3d(op, _context):
     """Draw guide lines in world space."""
     try:
-        if not op.draw_enabled:
+        if not _show_guides(op, bpy.context):
             return
         _draw_3d(op)
     except ReferenceError:
@@ -324,7 +342,7 @@ def _draw_3d(op):
     free = op.free_world
     # Where the moving point is (Location Lock and object constraints applied)
     applied = getattr(op, "pivot_world", None) or op.applied_world
-    cand = op.current_candidate
+    cand = _visible_candidate(op, bpy.context)
 
     if cand:
         if cand.type.startswith("ALIGN_"):
@@ -346,9 +364,11 @@ def _draw_3d(op):
     elif free and applied and (free - applied).length > 1e-9:
         lines.extend([free, applied])
 
-    gpu.state.blend_set("ALPHA")
-    gpu.state.depth_test_set("NONE")
+    blend = gpu.state.blend_get()
+    depth_test = gpu.state.depth_test_get()
     try:
+        gpu.state.blend_set("ALPHA")
+        gpu.state.depth_test_set("NONE")
         # Constraint axis lines (subtle, behind other overlays)
         for axis, coords in _constraint_guides(op.constraint_mode, applied):
             _draw_lines(coords, _with_alpha(colors["axis"][axis], 0.55), 1.5 * scale)
@@ -356,8 +376,10 @@ def _draw_3d(op):
         _draw_lines(lines, color, 2.0 * scale)
         _draw_lines(dashes, _with_alpha(color, 0.7), 1.5 * scale)
     finally:
-        gpu.state.depth_test_set("LESS_EQUAL")
-        gpu.state.blend_set("NONE")
+        try:
+            gpu.state.depth_test_set(depth_test)
+        finally:
+            gpu.state.blend_set(blend)
 
 
 # ------------------------------------------------------------------
@@ -367,7 +389,7 @@ def _draw_3d(op):
 def draw_2d(op, _context):
     """Draw markers, labels and the mode lines in pixel space."""
     try:
-        if not op.draw_enabled:
+        if not _show_guides(op, bpy.context):
             return
         _draw_2d(op)
     except ReferenceError:
@@ -387,11 +409,12 @@ def _draw_2d(op):
     def project(co):
         return location_3d_to_region_2d(region, rv3d, co) if co is not None else None
 
-    gpu.state.blend_set("ALPHA")
+    blend = gpu.state.blend_get()
     try:
+        gpu.state.blend_set("ALPHA")
         free_px = project(op.free_world)
         applied_px = project(getattr(op, "pivot_world", None) or op.applied_world)
-        cand = op.current_candidate
+        cand = _visible_candidate(op, context)
 
         # Snap distance: snap points inside this ring are within reach
         if op.snapping_on and free_px is not None:
@@ -436,4 +459,4 @@ def _draw_2d(op):
                 _w, h = _draw_label(x, y, runs, colors, scale)
                 y += h + 4.0 * scale
     finally:
-        gpu.state.blend_set("NONE")
+        gpu.state.blend_set(blend)

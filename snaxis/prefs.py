@@ -10,6 +10,7 @@ from .utils import (
     DEFAULT_SNAP_BEHAVIOR,
     DEFAULT_SNAP_DISTANCE_PX,
     DEFAULT_VERTEX_BUDGET,
+    MAX_VERTEX_BUDGET,
     SEARCH_GRID,
     SEARCH_KDTREE,
     SNAP_EXACT,
@@ -85,7 +86,7 @@ class SNAXIS_AddonPreferences(AddonPreferences):
         ),
         default=DEFAULT_VERTEX_BUDGET,
         min=100,
-        max=10_000_000,
+        max=MAX_VERTEX_BUDGET,
     )
 
     search_backend: EnumProperty(

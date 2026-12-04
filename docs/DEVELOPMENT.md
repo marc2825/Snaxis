@@ -6,8 +6,10 @@ This guide is for working on the add-on itself. For installing and using it, see
 
 | Path | Contents |
 |---|---|
-| `snaxis/ops.py` | The modal move operator: what moves, input handling, snapping, the status bar |
-| `snaxis/detector.py` | Collecting snap points and searching them: a screen-space grid (default) or a 3D KD-tree (Advanced), which return the same candidates |
+| `snaxis/ops.py` | The modal move operator, including input, snapping, and the status bar |
+| `snaxis/movement.py` | Selection, coordinate conversion, cursor tracking, and movement rollback |
+| `snaxis/snap_points.py` | Scope, dependency filtering, and collection of evaluated mesh points under the limit |
+| `snaxis/detector.py` | Candidate lookup with the default screen grid or the experimental 3D KD-tree |
 | `snaxis/drawing.py` | Viewport overlay: guide lines, markers, labels, the snap distance ring, the mode lines |
 | `snaxis/hud.py` | The words shown during a move (labels, mode lines, status bar), kept apart from drawing so they can be tested |
 | `snaxis/i18n.py` | Japanese translation of the interface |
@@ -176,7 +178,7 @@ blender --background --factory-startup --python-exit-code 1 --python tests/bench
   --verts 4000000 --objects 1 --budget 50000
 ```
 
-Measured for [#30](https://github.com/marc2825/Snaxis/issues/30) on a GitHub-hosted runner (Linux, 4 vCPUs, 16 GB). The memory column is the growth of the resident set during the collection, over what the scene already used ("scene").
+These measurements from before 3.0.1 use a GitHub-hosted runner (Linux, 4 vCPUs, 16 GB). The memory column is the growth of the resident set during the collection, over what the scene already used ("scene"). [#30](https://github.com/marc2825/Snaxis/issues/30)
 
 | Evaluated vertices | Objects | Snap Point Limit | Start of a move, 4.0.2 / 5.2.4 (s) | Memory growth, 4.0.2 / 5.2.4 (MiB) | Scene, 5.2.4 (MiB) |
 |---|---|---|---|---|---|
@@ -193,7 +195,17 @@ Measured for [#30](https://github.com/marc2825/Snaxis/issues/30) on a GitHub-hos
 - Time and memory grow about linearly with the vertices read: about 0.05 s and 27 MiB per million vertices of one mesh. Reading the evaluated coordinates is most of it; the limit adds a little (the points kept).
 - Split over eight meshes the peak is lower, since each mesh's arrays are freed before the next is read.
 - Switching Snap To with `S` costs the same as the start (within a few percent).
-- This was judged acceptable, so the collection is unchanged; the guide gives the numbers and when to narrow Snap To instead.
+
+In 3.0.1 the collector reads Blender's evaluated mesh directly and caps individual bulk reads at one million vertices. A larger mesh contributes bounds and a bounded sample of at most 50,000 vertices. Each of the at most four scope snapshots holds up to 500,000 points. Only the active scope retains search indexes. See [Snap point limit](details.en.md#snap-point-limit).
+
+The 3.0.1 comparison used Blender 5.3.0 on Windows with 248,004 evaluated vertices over four subdivided meshes. Peak growth is the increase in the process's peak working set after opening Visible, Selected Objects, Collection, and Same Mesh. Lookup is the mean of 100 warm queries in Visible scope. The first column for each measurement is 3.0.0.
+
+| Search and budget | Visible build (ms) | Lookup (ms) | Peak growth (MiB) |
+|---|---:|---:|---:|
+| Screen grid, 50,000 | 19.6 → 18.9 | 0.075 → 0.073 | 20 → 14 |
+| KD-tree, 200,000 | 99.7 → 98.3 | 0.362 → 0.384 | 55 → 44 |
+
+A separate test lowered the bulk-read threshold to 100,000 vertices to exercise the bounded sampler on one mesh with 251,001 evaluated vertices. Its first build kept 50,000 points in 51 ms with 11 MiB of peak growth. The tests also verify deterministic samples and that oversized edit meshes bypass the bulk read. The 16-million-vertex fixture was not rerun locally for 3.0.1.
 
 ## CI
 
@@ -207,13 +219,21 @@ Measured for [#30](https://github.com/marc2825/Snaxis/issues/30) on a GitHub-hos
 
 Dependabot proposes GitHub Actions updates monthly.
 
-The workflows get Blender through `.github/scripts/fetch-blender.sh`: the archive and blender.org checksum are cached per version, a cache miss downloads from download.blender.org with mirrors as fallback, and the archive is checked against the checksum on every run. Workflows default to read-only tokens; only the release job can write. The third-party release action is pinned to a commit.
+The workflows get Blender through `.github/scripts/fetch-blender.sh`. Each run checks the archive against its Blender checksum. All external Actions use commit SHA pins. The release job has write access to publish the ZIPs.
 
 `scripts/package_addon.py` writes files in a fixed order with fixed timestamps, so the same sources always produce the same ZIPs and checksums.
 
 ## Tested environments
 
 What was checked for the latest release, and what was not. Update it with each release.
+
+**3.0.1** (2026-12-05)
+
+On Windows with Blender 5.3.0, the source passed 69 headless checks and 114 UI checks. One source UI check needs installed add-on preferences. The packing test passed all 48 checks and ran in a temporary checkout. macOS was not tested.
+
+- The 3.0.0 reproducer kept a flat face normal after moving a vertex of a concave n-gon out of its plane. It also included five targets that followed a move through constraints, a driver, a mirror object, or Geometry Nodes. The headless cases compare normals and triangulation to Blender's translate operator, exercise Mirror and the active shape key, and verify dependent targets are excluded. Fault injection in Object and Edit Mode checks rollback after the second mover writes and a restore throws. The tests cover repeating a move in its original context and rejecting one recorded in another mode.
+- Orthographic and perspective fixtures cover axis and plane tracking with an oblique or face-on view, plus bounded motion close to a degenerate view. The UI tests check continuity on navigation, snapping under constraints, same-scene guides, Local View isolation, Quad View projection, and cleanup on window close. They also inject failures in draw and modal handler installation. Closing a move drops its indexed snapshots and restoring settings uses the originating scene.
+- GPU blend and depth are restored even if setup fails. Blender's `blf` API exposes setters for the shared font size and color. The labels set those values again before drawing each label. The 2.x transition cases continue to check the documented identifier change and defaults. Automatic legacy migration would conflict with the extension review policy, so the guides give the manual replacements.
 
 **3.0.0** (2026-12-04)
 

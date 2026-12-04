@@ -22,6 +22,7 @@ import time
 import traceback
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import bmesh
 import bpy
@@ -49,6 +50,7 @@ def _sub(name):
 
 snaxis = importlib.import_module(PACKAGE)
 detector, ops, utils = _sub("detector"), _sub("ops"), _sub("utils")
+movement, snap_points = _sub("movement"), _sub("snap_points")
 
 
 class Skip(Exception):
@@ -1319,10 +1321,8 @@ def case_execute_skips_non_editable_objects():
     bpy.context.scene.snaxis_enabled = True
     assert linked.library is not None
     before = linked.matrix_world.translation.copy()
-    # A linked (non-editable) active object with nothing selected: nothing to
-    # move, so the operator cancels instead of raising.
-    result = bpy.ops.view3d.snaxis_move(offset=(1.0, 0.0, 0.0))
-    assert result == {"CANCELLED"}, result
+    # Blender can skip the shortcut when only a non-editable object is active.
+    assert not bpy.ops.view3d.snaxis_move.poll()
     assert (linked.matrix_world.translation - before).length < 1e-9
 
 
@@ -2083,6 +2083,262 @@ def case_poll_without_active_object():
     assert snaxis.SNAXIS_OT_modal_move.poll(bpy.context)
 
 
+def case_execute_rollback():
+    for edit in (False, True):
+        _clear_scene()
+        objects = [_add_cube(f"Rollback{i}", (i * 3.0, 0, 0)) for i in range(3)]
+        ctx = bpy.context
+        for obj in objects:
+            obj.select_set(True)
+        ctx.view_layer.objects.active = objects[0]
+        ctx.scene.snaxis_target_scope = "VISIBLE"
+        ctx.scene.snaxis_align_x = False
+        if edit:
+            bpy.ops.object.mode_set(mode="EDIT")
+
+        def coordinates(mover):
+            if edit:
+                return [v.co.copy() for v in bmesh.from_edit_mesh(mover.obj.data).verts]
+            return [mover.obj.location.copy()]
+
+        try:
+            pivot, movers = movement.gather_movers(ctx)
+            assert len(movers) == 3
+            before = [coordinates(mover) for mover in movers]
+
+            def fail_after_write(delta):
+                movers[1].apply(delta)
+                raise RuntimeError("injected apply failure")
+
+            def fail_after_restore():
+                movers[1].restore()
+                raise RuntimeError("injected restore failure")
+
+            first, second, untouched = movers
+            wrapped = [first, SimpleNamespace(apply=fail_after_write, restore=fail_after_restore),
+                       SimpleNamespace(apply=lambda _: now_touched.append(True),
+                                       restore=lambda: now_touched.append(True))]
+            now_touched = []
+            with patch.object(ops, "gather_movers", return_value=(pivot, wrapped)):
+                result = bpy.ops.view3d.snaxis_move(offset=(1, 2, 3), final_scope="SELF",
+                                                       final_align=(True, False, False))
+            assert result == {"CANCELLED"}
+            assert before == [coordinates(mover) for mover in (first, second, untouched)]
+            assert not now_touched
+            assert ctx.scene.snaxis_target_scope == "VISIBLE" and not ctx.scene.snaxis_align_x
+        finally:
+            if edit:
+                bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_repeat_mode_and_non_mesh():
+    _clear_scene()
+    ctx = bpy.context
+    ctx.scene.snaxis_target_scope = "VISIBLE"
+    empty = bpy.data.objects.new("Move empty", None)
+    ctx.scene.collection.objects.link(empty)
+    _select_only(empty)
+    assert bpy.ops.view3d.snaxis_move.poll()
+    assert bpy.ops.view3d.snaxis_move(offset=(1, 0, 0), start_mode="EDIT_MESH") == {"CANCELLED"}
+    assert empty.location.length == 0
+    auto_key = ctx.scene.tool_settings.use_keyframe_insert_auto
+    try:
+        ctx.scene.tool_settings.use_keyframe_insert_auto = True
+        assert bpy.ops.view3d.snaxis_move(offset=(1, 0, 0)) == {"FINISHED"}
+        assert empty.location.x == 1
+        assert empty.animation_data is None
+    finally:
+        ctx.scene.tool_settings.use_keyframe_insert_auto = auto_key
+
+
+def case_nonplanar_ngon_and_shape_key():
+    _clear_scene()
+    ctx = bpy.context
+    mesh = bpy.data.meshes.new("Concave face")
+    mesh.from_pydata([(0, 0, 0), (3, 0, 0), (3, 3, 0), (1, 1, 0), (0, 3, 0)],
+                     [], [(0, 1, 2, 3, 4)])
+    obj = bpy.data.objects.new("Concave face", mesh)
+    ctx.scene.collection.objects.link(obj)
+    _select_only(obj)
+    obj.shape_key_add(name="Basis")
+    obj.shape_key_add(name="Raised")
+    obj.active_shape_key_index = 1
+    mod = obj.modifiers.new("Mirror", "MIRROR")
+    mod.show_in_editmode = True
+    bpy.ops.object.mode_set(mode="EDIT")
+    delta = Vector((0, 0, 2))
+
+    def face_state():
+        bm = bmesh.from_edit_mesh(mesh)
+        normal = next(iter(bm.faces)).normal.copy()
+        triangles = {tuple(sorted(tuple(loop.vert.co) for loop in tri))
+                     for tri in bm.calc_loop_triangles()}
+        return normal, triangles
+
+    try:
+        _edit_select_only_vertex(obj, 3)
+        before = face_state()
+        _, movers = movement.gather_movers(ctx)
+        movers[0].apply(delta)
+        after = face_state()
+        assert (after[0] - before[0]).length > 0.1
+        movers[0].restore()
+        assert face_state() == before
+        bpy.ops.transform.translate(value=delta)
+        native = face_state()
+        assert (native[0] - after[0]).length < 1e-6 and native[1] == after[1]
+        movers[0].restore()
+        assert bpy.ops.view3d.snaxis_move(offset=delta) == {"FINISHED"}
+        assert face_state() == after
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    assert mesh.shape_keys.key_blocks["Basis"].data[3].co.z == 0
+    assert mesh.shape_keys.key_blocks["Raised"].data[3].co.z == 2
+
+
+def case_following_targets():
+    _clear_scene()
+    ctx = bpy.context
+    root = _add_cube("Source", (0.0, 0.0, 0.0))
+    follows = [_add_cube(name, (i * 3.0, 0.0, 0.0)) for i, name in enumerate(
+        ("Copy", "Child Of", "Driver", "Mirror", "Geometry Nodes"), 1)]
+    copy, child, driven, mirrored, nodes = follows
+    copy.constraints.new("COPY_LOCATION").target = root
+    child.constraints.new("CHILD_OF").target = copy
+    driver = driven.driver_add("location", 0).driver
+    variable = driver.variables.new()
+    variable.name = "x"
+    variable.type = "TRANSFORMS"
+    variable.targets[0].id = root
+    driver.expression = "x"
+    mirrored.modifiers.new("External mirror", "MIRROR").mirror_object = root
+    group = bpy.data.node_groups.new("Copy geometry", "GeometryNodeTree")
+    group.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    info = group.nodes.new("GeometryNodeObjectInfo")
+    info.inputs["Object"].default_value = root
+    group.links.new(info.outputs["Geometry"], group.nodes.new("NodeGroupOutput").inputs["Geometry"])
+    nodes.modifiers.new("Object reference", "NODES").node_group = group
+    fixed = _add_cube("Independent", (20.0, 0.0, 0.0))
+    _select_only(root)
+    ctx.scene.snaxis_target_scope = "VISIBLE"
+    build = detector.build_spatial_tree(ctx, exclude_objects=[root])
+    assert build.obj_names == [fixed.name], build.obj_names
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(root, 0)
+        build = detector.build_spatial_tree(ctx, moving_verts={root: {0}})
+        assert set(build.obj_names) == {root.name, fixed.name}, build.obj_names
+        assert sum(meta.obj_name == root.name for meta in build.point_meta) == 7
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.data.node_groups.remove(group)
+
+
+def case_large_mesh_guards():
+    _clear_scene()
+    ctx = bpy.context
+    active = _add_cube("Mover", (0, 0, 0))
+    large = _create_grid_object("Oversized target", location=(2, 0, 0), x_verts=20, y_verts=20)
+    _select_only(active)
+    ctx.scene.snaxis_target_scope = "VISIBLE"
+    with (_temporary_budget(10_000_000), patch.object(detector, "MAX_VERTEX_BUDGET", 20),
+          patch.object(snap_points, "_MAX_BULK_VERTICES", 100),
+          patch.object(snap_points, "_MAX_SPARSE_SAMPLE", 8),
+          patch.object(snap_points, "_local_coords", side_effect=AssertionError("bulk read"))):
+        first = detector.build_spatial_tree(ctx)
+        second = detector.build_spatial_tree(ctx)
+    assert first.point_count == 17 and first.source_vertex_count == 8
+    assert first.limit_exceeded and first.partial_objects == [large.name]
+    assert np.array_equal(first.coords, second.coords)
+    with _temporary_budget(10_000_000), patch.object(detector, "MAX_VERTEX_BUDGET", 14):
+        assert detector.build_spatial_tree(ctx).point_count == 14
+
+    _select_only(large)
+    ctx.scene.snaxis_target_scope = "SELF"
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(large, 0)
+        _, movers = movement.gather_movers(ctx)
+        with patch.object(snap_points, "_MAX_BULK_VERTICES", 100):
+            build = detector.build_spatial_tree(ctx, moving_verts={large: movers[0].init_cos.keys()})
+        assert build.limit_exceeded and build.skipped_objects == [large.name]
+        assert build.point_count == 0
+        bpy.ops.mesh.select_all(action="SELECT")
+        with patch.object(movement, "_MAX_EDIT_MOVE_VERTICES", 100):
+            assert bpy.ops.view3d.snaxis_move(offset=(1, 0, 0)) == {"CANCELLED"}
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_empty_search_and_summary_lifetime():
+    region, rv3d = _top_view()
+    for backend in utils.SEARCH_BACKENDS:
+        build = detector.build_from_points([(math.nan, 0, 0), (0, math.inf, 0)], backend=backend)
+        detector.prepare_search(build)
+        point, mouse = Vector((0, 0, 0)), Vector((0, 0))
+        assert detector.find_candidates(build, point, region, rv3d, mouse, 30, 10) == []
+        assert detector.find_axis_candidates(build, point, region, rv3d, mouse, 30, {"X"}) == []
+        if backend == utils.SEARCH_KDTREE:
+            assert build._cache["kdtree"]["tree"] is None
+
+    old_scene = bpy.data.scenes.new("Old summary scene")
+    new_scene = bpy.data.scenes.new("New summary scene")
+    key = new_scene.as_pointer()
+    ops._last_builds[key] = (old_scene, ops.build_summary(None))
+    bpy.data.scenes.remove(old_scene)
+    assert ops.last_build(new_scene) is None
+    ops.remove_all_draw_handlers()
+    assert not ops._last_builds
+    bpy.data.scenes.remove(new_scene)
+
+
+def case_constrained_drag_tracking():
+    from mathutils.geometry import intersect_line_plane
+
+    pivot = Vector((0, 0, 0))
+    for make_view in (_perspective_view, _ortho_view):
+        for position in ((9, -7, 6), (0, -10, 4)):
+            view_args = (5,) if make_view is _ortho_view else ()
+            _, rv3d = make_view(position, pivot, *view_args)
+            normal = rv3d.view_matrix.inverted().col[2].xyz
+            for mode, end in (("X", Vector((0.8, 0, 0))), ("XZ", Vector((0.5, 0, 0.8)))):
+                ray_start = Vector(position) if rv3d.is_perspective else end + normal
+                cursor = intersect_line_plane(ray_start, end, pivot, normal)
+                actual = movement.constrained_drag(pivot, cursor, pivot, rv3d, mode)
+                assert (actual - end).length < 1e-5, (mode, position, actual, end)
+        _, rv3d = make_view((10, 0.001, 0), pivot, *view_args)
+        for mode in ("X", "XZ"):
+            actual = movement.constrained_drag(pivot, Vector((0, 1, 1)), pivot, rv3d, mode)
+            assert all(math.isfinite(co) for co in actual) and actual.length < 5
+            assert utils.apply_constraint(actual, mode) == actual
+
+
+def case_gpu_state_after_draw_failure():
+    drawing = _sub("drawing")
+    state = {"blend": "ADDITIVE", "depth": "GREATER"}
+
+    def depth_set(value):
+        if value == "NONE":
+            raise RuntimeError("injected GPU depth failure")
+        state["depth"] = value
+
+    op = SimpleNamespace(color_guide=(1, 1, 1, 1), snap_state=utils.STATE_FREE,
+                         free_world=None, pivot_world=None, applied_world=None,
+                         current_candidate=None)
+    gpu = drawing.gpu.state
+    with (patch.object(gpu, "blend_get", side_effect=lambda: state["blend"]),
+          patch.object(gpu, "depth_test_get", side_effect=lambda: state["depth"]),
+          patch.object(gpu, "blend_set", side_effect=lambda v: state.update(blend=v)),
+          patch.object(gpu, "depth_test_set", side_effect=depth_set)):
+        try:
+            drawing._draw_3d(op)
+        except RuntimeError as exc:
+            assert str(exc) == "injected GPU depth failure"
+        else:
+            raise AssertionError("the injected GPU failure did not occur")
+    assert state == {"blend": "ADDITIVE", "depth": "GREATER"}
+
+
 CASES = {
     "scene_props": case_scene_properties_registered,
     "scope_self": case_scope_self,
@@ -2143,6 +2399,14 @@ CASES = {
     "build_summary": case_build_summary,
     "translations": case_translations,
     "poll_without_active_object": case_poll_without_active_object,
+    "execute_rollback": case_execute_rollback,
+    "repeat_mode_and_non_mesh": case_repeat_mode_and_non_mesh,
+    "nonplanar_ngon_and_shape_key": case_nonplanar_ngon_and_shape_key,
+    "following_targets": case_following_targets,
+    "large_mesh_guards": case_large_mesh_guards,
+    "empty_search_and_summary_lifetime": case_empty_search_and_summary_lifetime,
+    "constrained_drag_tracking": case_constrained_drag_tracking,
+    "gpu_state_after_draw_failure": case_gpu_state_after_draw_failure,
     "redo_keeps_move_settings": case_redo_keeps_move_settings,
     "cancelled_execute_keeps_scene_settings": case_cancelled_execute_keeps_scene_settings,
 }

@@ -8,6 +8,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d, region_2d_to_locat
 # Shared defaults (used when addon preferences are unavailable).
 DEFAULT_SNAP_DISTANCE_PX = 30
 DEFAULT_VERTEX_BUDGET = 50_000
+MAX_VERTEX_BUDGET = 500_000
 
 # Snap Distance (px at interface scale 1, the preference's range) and the
 # factor PageUp / PageDown or Alt+Wheel change it by during a move.
@@ -67,7 +68,7 @@ def world_to_screen(region, rv3d, world_co) -> "Vector | None":
     return location_3d_to_region_2d(region, rv3d, world_co)
 
 
-def screen_to_world(region, rv3d, mouse_xy, depth_location) -> Vector:
+def screen_to_world(region, rv3d, mouse_xy, depth_location) -> "Vector | None":
     """Unproject a 2-D region coordinate back to 3-D using *depth_location*."""
     return region_2d_to_location_3d(region, rv3d, mouse_xy, depth_location)
 
