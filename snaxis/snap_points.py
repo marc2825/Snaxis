@@ -28,6 +28,23 @@ _MAX_SPARSE_SAMPLE = 50_000
 # connect otherwise independent objects.
 _DEPENDENCY_IDS = {"OBJECT", "MESH", "CURVE", "ARMATURE", "LATTICE", "COLLECTION",
                    "NODETREE", "KEY"}
+_GEOMETRY_CONSTRAINTS = {"SHRINKWRAP", "GEOMETRY_ATTRIBUTE", "FOLLOW_PATH", "CLAMP_TO", "SPLINE_IK"}
+_VERTEX_PARENT_TYPES = {"VERTEX", "VERTEX_3"}
+_GEOMETRY_DRIVER_PROPERTIES = {"active_shape_key", "bound_box", "data", "dimensions"}
+# Other object-valued modifier inputs can read evaluated geometry, such as a
+# Boolean operand, a Shrinkwrap target, or the cap meshes of an Array.
+_TRANSFORM_ONLY_MODIFIER_INPUTS = {
+    "ARRAY": {"offset_object"},
+    "CAST": {"object"},
+    "DISPLACE": {"texture_coords_object"},
+    "HOOK": {"object"},
+    "MIRROR": {"mirror_object"},
+    "SCREW": {"object"},
+    "SIMPLE_DEFORM": {"origin"},
+    "UV_WARP": {"object_from", "object_to"},
+    "WARP": {"object_from", "object_to", "texture_coords_object"},
+    "WAVE": {"start_position_object", "texture_coords_object"},
+}
 
 
 @dataclass
@@ -55,13 +72,14 @@ class BuildResult:
     bounds_objects: List[str] = field(default_factory=list)
     # Objects whose vertices were down-sampled (they also carry the stand-ins)
     partial_objects: List[str] = field(default_factory=list)
-    # Objects left out because the budget was used up
+    # Objects left out by one of the collection limits
     skipped_objects: List[str] = field(default_factory=list)
     # Point indices that must never be returned (for callers that register
     # points they want to keep out of the results)
     exclude_indices: set = field(default_factory=set)
     # Candidate search method: one of utils.SEARCH_BACKENDS
     backend: str = DEFAULT_SEARCH_BACKEND
+    large_mesh_limit: bool = False
     _cache: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -205,24 +223,112 @@ def _in_view(obj, view) -> bool:
         -0.25 * region.height <= screen.y <= 1.25 * region.height
 
 
-def _moving_dependencies(roots, edited_data):
-    """Objects with direct or indirect Blender references to moving data."""
-    if not roots and not edited_data:
-        return set()
-    users = bpy.data.user_map(key_types=_DEPENDENCY_IDS, value_types=_DEPENDENCY_IDS)
-    # Instances of edited data still contribute unchanged vertices. Their
-    # users can depend on the changed vertices, so follow references from them.
-    if edited_data:
-        roots.update(user for mesh in edited_data for user in users.get(mesh, ())
-                     if isinstance(user, bpy.types.Object) and user.data == mesh)
-    visited = roots | edited_data
+def _object_mode_dependencies(users, roots):
+    visited = set(roots)
     pending = list(visited)
     while pending:
         for user in users.get(pending.pop(), ()):
             if user not in visited:
                 visited.add(user)
                 pending.append(user)
-    return visited - roots - edited_data if edited_data else visited
+    return visited
+
+
+def _transform_depends_on(obj, source, source_moves):
+    """Whether the source can move the user's origin or axes."""
+    if obj.parent == source and (source_moves or obj.parent_type in _VERTEX_PARENT_TYPES):
+        return True
+    for constraint in obj.constraints:
+        if getattr(constraint, "target", None) == source and (
+                source_moves or constraint.type in _GEOMETRY_CONSTRAINTS
+                or getattr(constraint, "subtarget", "")):
+            return True
+        if (constraint.space_object == source and (source_moves or constraint.space_subtarget)):
+            return True
+
+    animation = obj.animation_data
+    if animation is not None:
+        for curve in animation.drivers:
+            for variable in curve.driver.variables:
+                for target in variable.targets:
+                    if target.id != source:
+                        continue
+                    if source_moves:
+                        return True
+                    if variable.type == "SINGLE_PROP":
+                        prop = target.data_path.split(".", 1)[0].split("[", 1)[0]
+                        if (not isinstance(source, bpy.types.Object)
+                                or prop in _GEOMETRY_DRIVER_PROPERTIES):
+                            return True
+    return False
+
+
+def _modifier_depends_on(obj, source, source_moves):
+    for modifier in obj.modifiers:
+        transform_inputs = _TRANSFORM_ONLY_MODIFIER_INPUTS.get(modifier.type, ())
+        for prop in modifier.bl_rna.properties:
+            if (prop.type == "POINTER" and prop.fixed_type.identifier == "Object"
+                    and (source_moves or prop.identifier not in transform_inputs)
+                    and getattr(modifier, prop.identifier) == source):
+                return True
+        if modifier.type == "NODES" and _node_modifier_uses_object(modifier, source):
+            return True
+    return False
+
+
+def _node_modifier_uses_object(modifier, source):
+    if modifier.node_group is None:
+        return False
+    # Blender 5.2 moved node modifier inputs from ID properties to RNA.
+    properties = getattr(modifier, "properties", None)
+    if properties is None:
+        return any(isinstance(value, bpy.types.Object) and value == source
+                   for _key, value in modifier.items())
+    for socket in modifier.node_group.interface.items_tree:
+        if isinstance(socket, bpy.types.NodeTreeInterfaceSocketObject) and socket.in_out == "INPUT":
+            value = getattr(properties.inputs, socket.identifier, None)
+            if getattr(value, "value", None) == source:
+                return True
+    return False
+
+
+def _edit_mode_dependencies(users, edited_data):
+    # Shared mesh instances still contribute stationary vertices. Their
+    # geometry can feed other objects even when their own transforms stay put.
+    edit_objects = {obj for mesh in edited_data for obj in users.get(mesh, ())
+                    if isinstance(obj, bpy.types.Object) and obj.data == mesh}
+    geometry = edited_data | edit_objects
+    transforms = set()
+    pending = [(source, False) for source in geometry]
+    while pending:
+        source, source_moves = pending.pop()
+        for user in users.get(source, ()):
+            geometry_changes = True  # data, collections and node groups pass geometry onward
+            transform_changes = False
+            if isinstance(user, bpy.types.Object):
+                transform_changes = _transform_depends_on(user, source, source_moves)
+                if isinstance(source, bpy.types.Object):
+                    geometry_changes = _modifier_depends_on(user, source, source_moves)
+                    # Preserve conservative traversal for other references
+                    # once an object's transform really can change.
+                    if source_moves and not geometry_changes:
+                        transform_changes = True
+            if geometry_changes and user not in geometry:
+                geometry.add(user)
+                pending.append((user, False))
+            if transform_changes and user not in transforms:
+                transforms.add(user)
+                pending.append((user, True))
+    return transforms | (geometry - edit_objects)
+
+
+def _moving_dependencies(roots, edited_data):
+    if not roots and not edited_data:
+        return set()
+    users = bpy.data.user_map(key_types=_DEPENDENCY_IDS, value_types=_DEPENDENCY_IDS)
+    if edited_data:
+        return _edit_mode_dependencies(users, edited_data)
+    return _object_mode_dependencies(users, roots)
 
 
 def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view,
@@ -265,6 +371,7 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
     remaining = budget
     total_verts = 0
     over_budget = False
+    large_mesh_limit = False
     bounds_objects, partial_objects, skipped_objects = [], [], []
     rng = np.random.default_rng(_SAMPLE_SEED)
 
@@ -299,11 +406,15 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
         large = count > _MAX_BULK_VERTICES
         if mesh in oversized_edits or (large and use_edit_mesh):
             # The unfiltered bounds can include moving or hidden vertices.
+            large_mesh_limit = True
             skipped_objects.append(obj.name)
             continue
-        local = None
         filtered = False
-        if not large:
+        if large:
+            large_mesh_limit = True
+            local = None if over_budget else _sample_large_mesh(mesh, count, rng)
+            count = 0 if local is None else len(local)
+        else:
             local = _local_coords(mesh)
             keep = np.isfinite(local).all(axis=1)
             if edited:
@@ -317,7 +428,7 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             if filtered:
                 local = local[keep]
                 count = len(local)
-        if not count:
+        if not large and not count:
             continue
         obj_names.append(obj.name)
 
@@ -328,32 +439,32 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             total_verts += count
             continue
 
-        first_overflow = not over_budget
-        over_budget = True
-        if remaining < PROXY_POINTS:
+        proxy = _proxy_coords(source, local if use_edit_mesh or filtered else None)
+        proxy = proxy[np.isfinite(proxy).all(axis=1)]
+        # The per-mesh sample is already bounded. Only the points that can
+        # actually be collected from it compete for the overall budget.
+        needed = count + len(proxy) if large else count
+        first_overflow = not over_budget and needed > remaining
+        over_budget |= first_overflow
+        if len(proxy) > remaining:
             obj_names.pop()
             skipped_objects.append(obj.name)
             continue
-        proxy = _proxy_coords(source, local if use_edit_mesh or filtered else None)
-        proxy = proxy[np.isfinite(proxy).all(axis=1)]
         if len(proxy):
             add(proxy, True)
-        remaining -= PROXY_POINTS
-        sample = 0
+            remaining -= len(proxy)
+        sample = count if not over_budget else 0
         if first_overflow:
             # Fill the budget with a sample of this object, keeping up to
             # a tenth of it for the stand-ins of the objects after it.
             later = len(candidates) - pos - 1
             reserve = min(PROXY_POINTS * later, budget // 10, remaining)
             sample = min(count, remaining - reserve)
-        if sample > 0:
-            if large:
-                subset = _sample_large_mesh(mesh, sample, rng)
-            else:
+        if sample:
+            subset = local
+            if sample < count:
                 pick = np.sort(rng.choice(count, size=sample, replace=False))
                 subset = local[pick]
-            sample = len(subset)
-        if sample:
             add(_to_world(subset, source.matrix_world), False)
             remaining -= sample
             total_verts += sample
@@ -364,10 +475,9 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             obj_names.pop()
             skipped_objects.append(obj.name)
 
-    over_budget |= bool(skipped_objects)
     if not chunks:
         return BuildResult(limit_exceeded=over_budget, skipped_objects=skipped_objects,
-                           backend=backend)
+                           backend=backend, large_mesh_limit=large_mesh_limit)
     return BuildResult(
         coords=np.concatenate(chunks),
         obj_index=np.concatenate(chunk_obj),
@@ -379,4 +489,5 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
         partial_objects=partial_objects,
         skipped_objects=skipped_objects,
         backend=backend,
+        large_mesh_limit=large_mesh_limit,
     )

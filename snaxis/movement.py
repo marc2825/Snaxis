@@ -12,6 +12,7 @@ from .utils import apply_constraint, world_to_local_matrix, world_to_location_ma
 
 
 _MAX_EDIT_MOVE_VERTICES = 500_000
+_MAX_LOCAL_NORMAL_ITEMS = 4096
 
 
 class EditMoveTooLarge(Exception):
@@ -40,18 +41,59 @@ class _ObjectMover:
         self.obj.location = self.init_loc
 
 
+def _normal_region(bm, initial_coords):
+    """Collect affected faces and vertices once, keeping the cache small."""
+    limit = min(_MAX_LOCAL_NORMAL_ITEMS, max(32, (len(bm.faces) + len(bm.verts)) // 8))
+    if len(initial_coords) > limit:
+        return None
+
+    faces = set()
+    vertices = set()
+    for vertex, _ in initial_coords.values():
+        vertices.add(vertex)
+        for face in vertex.link_faces:
+            faces.add(face)
+            if len(faces) + len(vertices) > limit:
+                return None
+    for face in faces:
+        for vertex in face.verts:
+            vertices.add(vertex)
+            if len(faces) + len(vertices) > limit:
+                return None
+    return faces, vertices
+
+
 class _EditMover:
     """Translates the selected vertices of one mesh in Edit Mode."""
 
-    __slots__ = ("obj", "mesh", "bm", "init_cos", "to_local", "to_world")
+    __slots__ = ("obj", "mesh", "bm", "init_cos", "to_local", "to_world", "_normal_region")
 
     def __init__(self, obj, bm, init_cos):
         self.obj = obj
         self.mesh = obj.data
         self.bm = bm
         self.init_cos = init_cos  # {original vertex index: (live vertex, local co)}
+        self._normal_region = _normal_region(bm, init_cos)
         self.to_world = obj.matrix_world.to_3x3()
         self.to_local = world_to_local_matrix(self.to_world)
+
+    def _update_normals(self):
+        if self._normal_region is not None:
+            faces, vertices = self._normal_region
+            try:
+                for face in faces:
+                    face.normal_update()
+                for vertex in vertices:
+                    vertex.normal_update()
+                    if not vertex.normal.length_squared:
+                        # Blender's full update supplies fallback normals for
+                        # loose vertices and degenerate geometry.
+                        break
+                else:
+                    return
+            except ReferenceError:
+                self._normal_region = None
+        self.bm.normal_update()
 
     def _write(self, delta_local: Vector, restoring=False):
         if not self.bm.is_valid or self.obj.data != self.mesh:
@@ -61,7 +103,7 @@ class _EditMover:
                 vert.co = orig + delta_local
             elif not restoring:
                 raise ReferenceError("A selected vertex was removed during the move")
-        self.bm.normal_update()
+        self._update_normals()
         bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
 
     def apply(self, delta_world: Vector) -> Vector:

@@ -1090,6 +1090,72 @@ def _steps():
     ev("MOUSEMOVE", "NOTHING")
     yield STEP
 
+    # The affected normals and tessellation go through the same lifecycle as
+    # coordinates during a modal n-gon edit, cancellation, and undo/redo.
+    mesh = bpy.data.meshes.new("UI_Ngon")
+    mesh.from_pydata([(0, 0, 0), (3, 0, 0), (3, 3, 0), (1, 1, 0), (0, 3, 0)],
+                     [], [(0, 1, 2, 3, 4)])
+    ngon = bpy.data.objects.new("UI_Ngon", mesh)
+    scene.collection.objects.link(ngon)
+    scene.snaxis_target_scope = "COLLECTION"  # no snap targets in this fixture
+    with bpy.context.temp_override(window=win, area=area, region=region):
+        bpy.ops.object.select_all(action="DESELECT")
+        ngon.select_set(True)
+        bpy.context.view_layer.objects.active = ngon
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bm = bmesh.from_edit_mesh(mesh)
+        bm.verts.ensure_lookup_table()
+        for index in (2, 3):
+            bm.verts[index].select_set(True)
+        bmesh.update_edit_mesh(mesh)
+        bpy.ops.ed.undo_push(message="Snaxis n-gon selection")
+
+    def ngon_state():
+        bm = bmesh.from_edit_mesh(bpy.data.objects["UI_Ngon"].data)
+        normals = tuple(tuple(round(x, 5) for x in element.normal)
+                        for elements in (bm.faces, bm.verts) for element in elements)
+        triangles = {tuple(sorted(tuple(round(x, 5) for x in loop.vert.co) for loop in tri))
+                     for tri in bm.calc_loop_triangles()}
+        return normals, triangles
+
+    rv3d.view_perspective = "ORTHO"
+    rv3d.view_rotation = Vector((0, -1, 0)).to_track_quat("Z", "Y")
+    rv3d.view_location = (1.0, 1.0, 0.0)
+    rv3d.view_distance = 10.0
+    rv3d.update()
+    yield STEP
+    flat = ngon_state()
+    yield from start_modal("ngon_cancel")
+    ev("MOUSEMOVE", "NOTHING", dy=48)
+    yield STEP
+    raised = ngon_state()
+    check("ngon_modal_normals_updated", raised[0] != flat[0] and raised[1] != flat[1])
+    ev("ESC", "PRESS")
+    ev("ESC", "RELEASE")
+    ev("MOUSEMOVE", "NOTHING")
+    yield STEP
+    check("ngon_cancel_restores_state", ngon_state() == flat)
+    yield from start_modal("ngon_confirm")
+    ev("MOUSEMOVE", "NOTHING", dy=48)
+    yield STEP
+    committed = ngon_state()
+    ev("RET", "PRESS", dy=48)
+    ev("RET", "RELEASE", dy=48)
+    yield STEP
+    check("ngon_confirm_keeps_state", committed != flat and ngon_state() == committed)
+    with bpy.context.temp_override(window=win, area=area, region=region):
+        bpy.ops.ed.undo()
+    yield STEP
+    check("ngon_undo_restores_state", ngon_state() == flat)
+    with bpy.context.temp_override(window=win, area=area, region=region):
+        bpy.ops.ed.redo()
+    yield STEP
+    check("ngon_redo_restores_state", ngon_state() == committed)
+    with bpy.context.temp_override(window=win, area=area, region=region):
+        bpy.ops.object.mode_set(mode="OBJECT")
+    yield STEP
+
     # Loading a file mid-move cancels the operator and removes its handlers
     yield from start_modal("file_load")
     ev("MOUSEMOVE", "NOTHING", dx=30)

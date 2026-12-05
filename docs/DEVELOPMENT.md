@@ -207,6 +207,16 @@ The 3.0.1 comparison used Blender 5.3.0 on Windows with 248,004 evaluated vertic
 
 A separate test lowered the bulk-read threshold to 100,000 vertices to exercise the bounded sampler on one mesh with 251,001 evaluated vertices. Its first build kept 50,000 points in 51 ms with 11 MiB of peak growth. The tests also verify deterministic samples and that oversized edit meshes bypass the bulk read. The 16-million-vertex fixture was not rerun locally for 3.0.1.
 
+#### Edit Mode normals
+
+For 3.0.2, the same 16,900-vertex grid ran on Windows with Blender 5.3.0 using two threads and one Blender process at a time. The values are median time per mover update across three batches of 15 moves. They include Blender's Edit Mode triangulation update and exclude viewport redraw. The partial update caches a bounded neighborhood at the start of the move. Dense or degenerate regions can use Blender's full normal update.
+
+| Selected vertices | 3.0.1 (ms) | 3.0.2 (ms) |
+|---:|---:|---:|
+| 1 | 0.716 | 0.100 |
+| 128 | 0.749 | 0.174 |
+| 4,225 | 1.233 | 1.214 |
+
 ## CI
 
 | Workflow | Runs on | What it does |
@@ -226,6 +236,12 @@ The workflows get Blender through `.github/scripts/fetch-blender.sh`. Each run c
 ## Tested environments
 
 What was checked for the latest release, and what was not. Update it with each release.
+
+**3.0.2** (2026-12-06)
+
+- On Windows with Blender 5.3.0, the headless tests cover exact-fit and exceeded point budgets, stationary transform-only references in Edit Mode, and geometry dependencies through parenting, a constraint, a driver, a modifier, and Geometry Nodes. The normal tests compare face and vertex normals and tessellation on a nonplanar concave n-gon with Blender's translation and the full BMesh update.
+- The Blender translate operator and Snaxis were compared with all four transform options in the [user guide](details.en.md#blender-transform-options). Auto Merge left one vertex with Blender and two with Snaxis. Affect Only Parents kept the child at X=2 with Blender and moved it to X=3 with Snaxis. Affect Only Origins left the mesh vertex at world X=2 with Blender and moved it to X=3 with Snaxis. With linear proportional editing, the neighboring vertex moved by 0.667 units with Blender and stayed in place with Snaxis.
+- macOS was not tested.
 
 **3.0.1** (2026-12-05)
 
