@@ -1903,7 +1903,7 @@ def case_snap_distance_keys():
 
 
 def case_build_summary():
-    assert ops.build_summary(None) == (0, False, 0, 0, None)
+    assert ops.build_summary(None) == (0, False, 0, 0, None, False)
     _clear_scene()
     active = _add_cube("BS_Active", (0.0, 0.0, 0.0))
     _add_cube("BS_Cube", (3.0, 0.0, 0.0))
@@ -2155,8 +2155,8 @@ def case_nonplanar_ngon_and_shape_key():
     _clear_scene()
     ctx = bpy.context
     mesh = bpy.data.meshes.new("Concave face")
-    mesh.from_pydata([(0, 0, 0), (3, 0, 0), (3, 3, 0), (1, 1, 0), (0, 3, 0)],
-                     [], [(0, 1, 2, 3, 4)])
+    mesh.from_pydata([(0, 0, 0), (3, 0, 0), (3, 3, 0), (1, 1, 0), (0, 3, 0),
+                      (1.5, -2, 1), (1, -1, 2)], [], [(0, 1, 2, 3, 4), (1, 0, 5), (0, 6, 5)])
     obj = bpy.data.objects.new("Concave face", mesh)
     ctx.scene.collection.objects.link(obj)
     _select_only(obj)
@@ -2170,26 +2170,40 @@ def case_nonplanar_ngon_and_shape_key():
 
     def face_state():
         bm = bmesh.from_edit_mesh(mesh)
-        normal = next(iter(bm.faces)).normal.copy()
+        normals = [tuple(element.normal) for elements in (bm.faces, bm.verts) for element in elements]
         triangles = {tuple(sorted(tuple(loop.vert.co) for loop in tri))
                      for tri in bm.calc_loop_triangles()}
-        return normal, triangles
+        return np.array(normals), triangles
+
+    def same_state(expected, actual):
+        return np.allclose(expected[0], actual[0], atol=1e-6) and expected[1] == actual[1]
 
     try:
         _edit_select_only_vertex(obj, 3)
+        bm = bmesh.from_edit_mesh(mesh)
+        bm.verts.ensure_lookup_table()
+        bm.verts[2].select_set(True)
         before = face_state()
         _, movers = movement.gather_movers(ctx)
-        movers[0].apply(delta)
+        mover = movers[0]
+        assert mover._normal_region is not None
+        mover.apply(delta)
         after = face_state()
-        assert (after[0] - before[0]).length > 0.1
-        movers[0].restore()
-        assert face_state() == before
+        assert np.linalg.norm(after[0][0] - before[0][0]) > 0.1
+        assert np.linalg.norm(after[0][3] - before[0][3]) > 0.1  # unmoved vertex shared by faces
+        mover.restore()
+        assert same_state(before, face_state())
         bpy.ops.transform.translate(value=delta)
-        native = face_state()
-        assert (native[0] - after[0]).length < 1e-6 and native[1] == after[1]
-        movers[0].restore()
+        assert same_state(after, face_state())
+        mover.restore()
+        with patch.object(movement, "_MAX_LOCAL_NORMAL_ITEMS", 1):
+            _, dense = movement.gather_movers(ctx)
+        assert dense[0]._normal_region is None
+        dense[0].apply(delta)
+        assert same_state(after, face_state())
+        dense[0].restore()
         assert bpy.ops.view3d.snaxis_move(offset=delta) == {"FINISHED"}
-        assert face_state() == after
+        assert same_state(after, face_state())
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
     assert mesh.shape_keys.key_blocks["Basis"].data[3].co.z == 0
@@ -2200,17 +2214,38 @@ def case_following_targets():
     _clear_scene()
     ctx = bpy.context
     root = _add_cube("Source", (0.0, 0.0, 0.0))
-    follows = [_add_cube(name, (i * 3.0, 0.0, 0.0)) for i, name in enumerate(
-        ("Copy", "Child Of", "Driver", "Mirror", "Geometry Nodes"), 1)]
-    copy, child, driven, mirrored, nodes = follows
+    names = ("Copy", "Child Of", "Driver", "Mirror", "Geometry Nodes", "Ordinary child",
+             "Vertex child", "Vertex grandchild", "Vertex group constraint",
+             "Shrinkwrap", "Child of Geometry Nodes", "Geometry driver", "Nodes socket")
+    follows = [_add_cube(name, (i * 3.0, 0.0, 0.0)) for i, name in enumerate(names, 1)]
+    (copy, child, driven, mirrored, nodes, ordinary, vertex_child, vertex_grandchild,
+     constrained, wrapped, geometry_child, geometry_driver, nodes_socket) = follows
     copy.constraints.new("COPY_LOCATION").target = root
     child.constraints.new("CHILD_OF").target = copy
+    ordinary.parent = root
+    vertex_child.parent = root
+    vertex_child.parent_type = "VERTEX"
+    vertex_child.parent_vertices = (0, 0, 0)
+    vertex_grandchild.parent = vertex_child
+    geometry_child.parent = nodes
+    wrapped.modifiers.new("Wrap", "SHRINKWRAP").target = root
+    vertex_group = root.vertex_groups.new(name="Anchor")
+    vertex_group.add([0], 1.0, "REPLACE")
+    constraint = constrained.constraints.new("COPY_LOCATION")
+    constraint.target = root
+    constraint.subtarget = vertex_group.name
     driver = driven.driver_add("location", 0).driver
     variable = driver.variables.new()
     variable.name = "x"
     variable.type = "TRANSFORMS"
     variable.targets[0].id = root
     driver.expression = "x"
+    driver = geometry_driver.driver_add("location", 2).driver
+    variable = driver.variables.new()
+    variable.name = "height"
+    variable.targets[0].id = root
+    variable.targets[0].data_path = "data.vertices[0].co[2]"
+    driver.expression = "height"
     mirrored.modifiers.new("External mirror", "MIRROR").mirror_object = root
     group = bpy.data.node_groups.new("Copy geometry", "GeometryNodeTree")
     group.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
@@ -2218,6 +2253,20 @@ def case_following_targets():
     info.inputs["Object"].default_value = root
     group.links.new(info.outputs["Geometry"], group.nodes.new("NodeGroupOutput").inputs["Geometry"])
     nodes.modifiers.new("Object reference", "NODES").node_group = group
+    socket_group = bpy.data.node_groups.new("Geometry from socket", "GeometryNodeTree")
+    socket_group.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    socket = socket_group.interface.new_socket(name="Source", in_out="INPUT", socket_type="NodeSocketObject")
+    socket_info = socket_group.nodes.new("GeometryNodeObjectInfo")
+    socket_group.links.new(socket_group.nodes.new("NodeGroupInput").outputs["Source"],
+                           socket_info.inputs["Object"])
+    socket_group.links.new(socket_info.outputs["Geometry"],
+                           socket_group.nodes.new("NodeGroupOutput").inputs["Geometry"])
+    modifier = nodes_socket.modifiers.new("Socket reference", "NODES")
+    modifier.node_group = socket_group
+    if hasattr(modifier, "properties"):
+        getattr(modifier.properties.inputs, socket.identifier).value = root
+    else:
+        modifier[socket.identifier] = root
     fixed = _add_cube("Independent", (20.0, 0.0, 0.0))
     _select_only(root)
     ctx.scene.snaxis_target_scope = "VISIBLE"
@@ -2227,11 +2276,13 @@ def case_following_targets():
     try:
         _edit_select_only_vertex(root, 0)
         build = detector.build_spatial_tree(ctx, moving_verts={root: {0}})
-        assert set(build.obj_names) == {root.name, fixed.name}, build.obj_names
+        stationary = (root, fixed, ordinary, copy, child, driven, mirrored, geometry_child)
+        assert set(build.obj_names) == {obj.name for obj in stationary}, build.obj_names
         assert sum(meta.obj_name == root.name for meta in build.point_meta) == 7
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
         bpy.data.node_groups.remove(group)
+        bpy.data.node_groups.remove(socket_group)
 
 
 def case_large_mesh_guards():
@@ -2248,7 +2299,8 @@ def case_large_mesh_guards():
         first = detector.build_spatial_tree(ctx)
         second = detector.build_spatial_tree(ctx)
     assert first.point_count == 17 and first.source_vertex_count == 8
-    assert first.limit_exceeded and first.partial_objects == [large.name]
+    assert first.large_mesh_limit and not first.limit_exceeded
+    assert first.partial_objects == [large.name]
     assert np.array_equal(first.coords, second.coords)
     with _temporary_budget(10_000_000), patch.object(detector, "MAX_VERTEX_BUDGET", 14):
         assert detector.build_spatial_tree(ctx).point_count == 14
@@ -2261,13 +2313,63 @@ def case_large_mesh_guards():
         _, movers = movement.gather_movers(ctx)
         with patch.object(snap_points, "_MAX_BULK_VERTICES", 100):
             build = detector.build_spatial_tree(ctx, moving_verts={large: movers[0].init_cos.keys()})
-        assert build.limit_exceeded and build.skipped_objects == [large.name]
+        assert build.large_mesh_limit and not build.limit_exceeded
+        assert build.skipped_objects == [large.name]
         assert build.point_count == 0
         bpy.ops.mesh.select_all(action="SELECT")
         with patch.object(movement, "_MAX_EDIT_MOVE_VERTICES", 100):
             assert bpy.ops.view3d.snaxis_move(offset=(1, 0, 0)) == {"CANCELLED"}
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_large_mesh_budget():
+    _clear_scene()
+    ctx = bpy.context
+    active = _add_cube("Mover", (0, 0, 0))
+    large = _create_grid_object("Large", (3, 0, 0), 20, 20)
+    small = [_create_grid_object(f"Small{i}", (6 + 3 * i, 0, 0), 5, 5) for i in range(3)]
+    _select_only(active)
+    ctx.scene.snaxis_target_scope = "VISIBLE"
+    with (patch.object(snap_points, "_MAX_BULK_VERTICES", 100),
+          patch.object(snap_points, "_MAX_SPARSE_SAMPLE", 8)):
+        # A smaller budget fits exactly because only eight sampled vertices and
+        # the nine proxy points are kept from the large mesh.
+        with _temporary_budget(92):
+            result = detector.build_spatial_tree(ctx)
+        assert result.point_count == 92 and not result.limit_exceeded
+        assert result.large_mesh_limit and result.partial_objects == [large.name]
+        small_names = [obj.name for obj in small]
+        assert result.obj_names == [large.name, *small_names]
+        assert sum(meta.obj_name in small_names and meta.point_type == "POINT"
+                   for meta in result.point_meta) == 75
+
+        far = _add_cube("Would exceed exact fit", (25, 0, 0))
+        _select_only(active)
+        with _temporary_budget(92):
+            result = detector.build_spatial_tree(ctx)
+        assert result.point_count == 92 and result.limit_exceeded
+        assert result.skipped_objects == [far.name]
+        assert ops.build_summary(result).large_mesh_limit
+
+        # A finite origin and seven box corners cost eight points even in the
+        # overflow path when a corner has an invalid position.
+        bpy.data.objects.remove(far)
+        proxy_coords = snap_points._proxy_coords
+
+        def omit_corner(source, local=None):
+            coords = proxy_coords(source, local)
+            if source.name == large.name:
+                coords[0] = np.nan
+            return coords
+
+        with _temporary_budget(91), patch.object(snap_points, "_proxy_coords", omit_corner):
+            result = detector.build_spatial_tree(ctx)
+        assert result.point_count == 91 and not result.limit_exceeded
+
+    hud = _sub("hud")
+    runs = hud.mode_lines("VISIBLE", set(), False, None, None, False, large_mesh_limit=True)
+    assert runs[-1][0][0] == "Large mesh targets limited"
 
 
 def case_empty_search_and_summary_lifetime():
@@ -2404,6 +2506,7 @@ CASES = {
     "nonplanar_ngon_and_shape_key": case_nonplanar_ngon_and_shape_key,
     "following_targets": case_following_targets,
     "large_mesh_guards": case_large_mesh_guards,
+    "large_mesh_budget": case_large_mesh_budget,
     "empty_search_and_summary_lifetime": case_empty_search_and_summary_lifetime,
     "constrained_drag_tracking": case_constrained_drag_tracking,
     "gpu_state_after_draw_failure": case_gpu_state_after_draw_failure,

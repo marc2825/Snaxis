@@ -203,7 +203,8 @@ def reached(position: Vector, target: Vector, pixel_size=None) -> bool:
 # ----------------------------------------------------------------------
 
 # Per scene, in memory only: nothing about a move is saved into the .blend.
-BuildSummary = namedtuple("BuildSummary", "points limit_exceeded simplified skipped backend")
+BuildSummary = namedtuple("BuildSummary", "points limit_exceeded simplified skipped backend "
+                                         "large_mesh_limit", defaults=(False,))
 _last_builds: dict = {}
 
 
@@ -212,7 +213,7 @@ def build_summary(build) -> BuildSummary:
         return BuildSummary(0, False, 0, 0, None)
     simplified = len(set(build.partial_objects) | set(build.bounds_objects))
     return BuildSummary(build.point_count, bool(build.limit_exceeded), simplified,
-                        len(build.skipped_objects), build.backend)
+                        len(build.skipped_objects), build.backend, build.large_mesh_limit)
 
 
 def last_build(scene) -> "BuildSummary | None":
@@ -668,6 +669,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self.align_axes = frozenset()
         self.align_blocked = False
         self.limit_exceeded = False
+        self.large_mesh_limit = False
         self.candidate_runs = []
         self.moved_label = ""
         self.mode_runs = []
@@ -706,6 +708,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             del _last_builds[key]
         _last_builds[scene.as_pointer()] = (scene, summary)
         self.limit_exceeded = summary.limit_exceeded
+        self.large_mesh_limit = summary.large_mesh_limit
         if summary.points:
             self._empty_reason = None
         else:
@@ -946,7 +949,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                                         self.align_blocked, self.constraint_mode,
                                         self._empty_reason, self.limit_exceeded,
                                         self.snap_distance if self.snap_distance_changed
-                                        else None)
+                                        else None, large_mesh_limit=self.large_mesh_limit)
 
     # ----------------------------------------------- draw handler mgmt
     def _add_draw_handlers(self):

@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [3.0.2] - 2026-12-06
+
+### Fixed
+
+- Keep stationary objects such as ordinary children and Copy Location followers available for snapping during vertex moves in Edit Mode. Continue to exclude objects that can follow the edited geometry. (#49, #50)
+- Count only the points collected from very large meshes toward the snap point limit. Keep collecting full detail from other meshes while it fits and distinguish the two limits in the viewport and sidebar. (#50)
+- Update the normals around the moved vertices for small Edit Mode selections. Retain Blender's full update for larger regions and the triangulation update for n-gons. (#50)
+
+### Documentation
+
+- Describe how Snaxis handles Auto Merge, Affect Only Parents, Affect Only Origins, and Proportional Editing. (#50)
+
 ## [3.0.1] - 2026-12-05
 
 ### Fixed

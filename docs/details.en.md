@@ -144,10 +144,10 @@ Each Snap To scope takes a snapshot of world coordinates and visibility when fir
 
 What is being moved is never a snap target:
 
-- Object Mode: the moving objects and their children
-- Edit Mode: the moving vertices (other vertices of the same mesh remain targets if Snap To includes that mesh), also on objects that share the mesh
+- Object Mode: the moving objects, their children, and objects that reference them through constraints, drivers, modifiers, or Geometry Nodes.
+- Edit Mode: the moving vertices, including the same vertices on objects that share the mesh. Geometry dependencies such as vertex parents, constraints targeting a vertex group, Shrinkwrap, and Geometry Nodes Object Info can also exclude objects farther down the chain.
 
-Moving vertices do not use up the snap point limit. Blender data references also exclude objects that can follow the move through constraints, driver inputs, modifiers, or Geometry Nodes. Scripted dependencies that read scene data without a declared Blender reference follow the snapshot rule.
+Other vertices of the edited mesh remain eligible. Standard object children and references that only use the edited object's transform, such as Copy Location without a vertex group or the Mirror object, stay eligible during vertex moves. Scripted dependencies that read scene data without a declared Blender reference follow the snapshot rule.
 
 So Same Mesh gives no targets in Object Mode. With Selected Objects, only the active object moves and the other selected objects are the targets.
 
@@ -155,14 +155,14 @@ So Same Mesh gives no targets in Object Mode. With Selected Objects, only the ac
 
 Snap Point Limit caps the total number of snap points. Objects in view come first, and among them the ones closest to what is being moved.
 
-1. Objects that fit in the limit register all their vertices.
+1. Objects that fit in the limit register their eligible vertices. Very large meshes have a separate limit described below.
 2. The object that crosses the limit registers its bounding-box corners and origin (9 points) plus a random sample of its vertices.
 3. Objects farther away register only their corners and origin; up to a tenth of the limit is kept for them.
 4. Objects after the limit is used up are left out.
 
 After a move that hit the limit, the panel shows "Snap point limit reached" with how many objects were simplified (sampled or reduced to their box) and left out. During the move, the lower left of the viewport says so.
 
-The default is 50,000 points and the maximum is 500,000. For meshes above 1 million evaluated vertices, Snaxis reads at most 50,000 sampled vertices per mesh and uses its bounds. An edit mesh above 1 million vertices is skipped as a snap target so its moving and hidden vertices cannot leak into approximate bounds. Edit Mode moves with more than 500,000 selected vertices ask you to reduce the selection.
+The default is 50,000 points and the maximum is 500,000. For meshes above 1 million evaluated vertices, Snaxis reads at most 50,000 sampled vertices per mesh and uses its bounds. These collected points count toward the limit and other meshes can still use the remaining budget. An edit mesh above 1 million vertices is skipped as a snap target so its moving and hidden vertices cannot leak into approximate bounds. The viewport and sidebar show "Large mesh targets limited" if only this per-mesh limit applies. Edit Mode moves with more than 500,000 selected vertices ask you to reduce the selection.
 
 Snaxis reads the evaluated mesh Blender already provides and keeps search indexes only for the active scope. Blender's own modifier evaluation and viewport drawing still require memory for the scene. If starting a move is slow, scope it to Selected Objects or Collection. See the [measurements](DEVELOPMENT.md#large-meshes).
 
@@ -198,6 +198,17 @@ In measurements the Screen-space Grid was faster in almost every case: with 100,
 - Axis and plane constraints follow the mouse projection. Near an edge-on view Snaxis reduces the response so small cursor motions stay manageable.
 - Guides appear in views of the same scene where moving objects are visible, including Quad View and Local View. Finish the current Snaxis move before starting one in another window.
 - Snaxis moves the active shape key in Edit Mode. Use Blender's standard transform to insert keys with Auto Keying in Object Mode.
+
+### Blender transform options
+
+Snaxis applies its own move when any of these Blender options are enabled. Use Blender's standard `G` transform when you want the option to take effect.
+
+| Blender option | Snaxis behavior |
+|---|---|
+| Auto Merge | Coincident vertices remain separate when a move is confirmed. |
+| Affect Only Parents | Children follow their moving parents as usual. |
+| Affect Only Origins | The object's geometry moves along with its origin. |
+| Proportional Editing | The move applies no falloff to unselected elements. |
 
 ## Troubleshooting
 

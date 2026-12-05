@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Snaxis",
     "author": "marc2825",
-    "version": (3, 0, 1),
+    "version": (3, 0, 2),
     "blender": (4, 0, 0),
     "location": "View3D > Sidebar > Tool > Snaxis",
     "description": "Move with guide lines that snap to nearby vertices, line up coordinates "
@@ -65,10 +65,13 @@ class SNAXIS_PT_panel(_SidebarPanel, bpy.types.Panel):
             col.prop(prefs, "snap_distance_px")
 
         info = ops.last_build(scene)
-        if info is not None and info.limit_exceeded:
+        if info is not None and (info.limit_exceeded or info.large_mesh_limit):
             col = layout.column(align=True)
             col.use_property_split = False
-            col.label(text="Snap point limit reached", icon="ERROR")
+            if info.limit_exceeded:
+                col.label(text="Snap point limit reached", icon="ERROR")
+            else:
+                col.label(text="Large mesh targets limited", icon="INFO")
             col.label(text=hud.limit_detail(info.simplified, info.skipped), icon="BLANK1",
                       translate=False)
 

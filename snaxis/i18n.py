@@ -82,6 +82,7 @@ MESSAGES = {
     "Press A while moving to switch":
         "頂点に重ねる代わりに、近くの頂点と Z 座標だけをそろえます。移動中は A キーで切り替えられます",
     "Snap point limit reached": "スナップ点が上限に達しました",
+    "Large mesh targets limited": "大規模メッシュのスナップを制限",
     "{simplified} objects simplified": "{simplified} 個を簡略化",
     "{simplified} simplified, {skipped} left out": "簡略化 {simplified} 個、対象外 {skipped} 個",
     "Add-on preferences are unavailable": "アドオンの設定を読み込めません",

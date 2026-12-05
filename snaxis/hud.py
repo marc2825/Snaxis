@@ -111,7 +111,7 @@ def empty_reason(scope, is_edit, has_collection) -> str:
 
 
 def mode_lines(scope, align_axes, align_blocked, constraint, empty, limit_exceeded,
-               snap_distance=None) -> list:
+               snap_distance=None, *, large_mesh_limit=False) -> list:
     """Lines in the corner of the viewport: the settings S and A switch, and notes.
 
     *empty*: the reason from empty_reason() when there is nothing to snap to.
@@ -134,6 +134,8 @@ def mode_lines(scope, align_axes, align_blocked, constraint, empty, limit_exceed
     if limit_exceeded:
         lines.append([(iface("Snap point limit reached: far objects use fewer points"),
                        "muted")])
+    elif large_mesh_limit:
+        lines.append([(iface("Large mesh targets limited"), "muted")])
     return lines
 
 
