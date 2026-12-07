@@ -1,25 +1,21 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Modal operator that drives the Snaxis move workflow.
+"""Modal operator that drives the Snaxis move.
 
-Lifecycle
----------
-invoke  -- gather what moves, collect the snap points, register draw handlers,
-           show the keys in the status bar.
-modal   -- process mouse / keyboard, search snap candidates, apply snap, redraw.
-finish  -- remove draw handlers, clear the status bar, store the final offset
-           for redo.
-cancel  -- called by Blender when the modal is aborted externally
-           (file load, window close): restore and clean up.
-execute -- apply ``offset`` directly (redo panel / scripting).
+invoke  -- gather what moves and the snap points, add draw handlers, show the keys
+           in the status bar.
+modal   -- handle input, find snap candidates, apply the snap, redraw.
+finish  -- remove draw handlers, clear the status bar, store the offset for redo.
+cancel  -- called by Blender when the modal is aborted (file load, window close):
+           undo the move and clean up.
+execute -- apply ``offset`` directly (redo panel, scripts).
 
-Keys during a move: LMB / Enter confirm; RMB / Esc cancel; holding Ctrl moves
-freely (Snap Exactly) or snaps exactly (Gradual Pull); X / Y / Z and
-Shift+X / Y / Z constrain to an axis / plane; A cycles Align Only; S cycles
-Snap To; PageUp / PageDown or Alt+Wheel change Snap Distance.  Settings
-changed with these keys are kept when the move is confirmed and put back when
-it is cancelled, like Blender's own transform.
+Keys: LMB / Enter confirm; RMB / Esc cancel; hold Ctrl to move freely (Snap Exactly)
+or snap exactly (Gradual Pull); X / Y / Z and Shift+X / Y / Z constrain to an axis /
+plane; A cycles Align Only; S cycles Snap To; PageUp / PageDown or Alt+Wheel change
+Snap Distance. As in Blender's transform, settings changed with these keys are kept
+on confirm and restored on cancel.
 """
 
 import traceback
@@ -61,11 +57,9 @@ _MOVE_ERROR = "Move with Guides stopped because of an internal error (see the sy
 _MOVE_MEMORY_ERROR = "Not enough memory for this Snaxis move"
 _EDIT_LIMIT_ERROR = "Too many selected vertices for one Snaxis move"
 
-# The 3D search radius covers half the viewport at the depth of the moving
-# point, so it follows the view scale.  The screen-pixel filter
-# (snap_distance_px) decides; the radius only keeps distant points that
-# happen to line up on screen out (and bounds the depth the KD-tree search
-# looks at).
+# 3D search radius: half the viewport at the moving point's depth, so it follows the
+# view scale. The pixel filter (snap_distance_px) decides; the radius only drops distant
+# points that happen to line up on screen and bounds the depth of the KD-tree search.
 QUERY_RADIUS_VIEWPORT_FRACTION = 0.5
 
 # Gradual Pull strength at zero screen distance.
@@ -75,9 +69,9 @@ SOFT_PULL_ALIGN = 0.5
 _CTRL_KEYS = {"LEFT_CTRL", "RIGHT_CTRL"}
 _AXIS_KEYS = {"X", "Y", "Z"}
 
-# Input that can navigate the viewport mid-move.  Such an event is handed to
-# Blender only when the user's keymap binds it to a view operator (below), so
-# e.g. Ctrl+Numpad+ (Select More) or Alt+Wheel (change frame) cannot fire.
+# Events that may navigate the view mid-move. One is passed to Blender only if the user's
+# keymap binds it to a view operator, so Ctrl+Numpad+ (Select More) or Alt+Wheel (change
+# frame) cannot fire.
 _NAVIGATION_EVENTS = {
     "MIDDLEMOUSE", "WHEELUPMOUSE", "WHEELDOWNMOUSE",
     "TRACKPADPAN", "TRACKPADZOOM", "MOUSEROTATE", "MOUSESMARTZOOM",
@@ -98,8 +92,7 @@ _VIEW_OPERATORS = {
     "view3d.ndof_orbit", "view3d.ndof_orbit_zoom", "view3d.ndof_pan", "view3d.ndof_all",
 }
 
-# Keymaps consulted, in the order the 3D Viewport handles them: the mode's
-# own keymap first, then the shared ones.
+# Keymaps checked in the 3D Viewport's order: the mode's own keymap, then the shared ones.
 _MODE_KEYMAPS = {"OBJECT": ("Object Mode",), "EDIT_MESH": ("Mesh",)}
 _SHARED_KEYMAPS = ("Object Non-modal", "Frames", "3D View Generic", "3D View")
 
@@ -116,8 +109,8 @@ def _modifiers_match(kmi, event) -> bool:
     return True
 
 
-# Keymaps bind wheel zoom to the "in" / "out" directions, which Blender maps
-# to wheel up / down depending on the Invert Zoom preference.
+# Keymaps bind wheel zoom to "in" / "out"; Blender maps those to wheel up / down
+# depending on the Invert Zoom preference.
 _EVENT_TYPE_ALIASES = {
     "WHEELUPMOUSE": ("WHEELUPMOUSE", "WHEELINMOUSE", "WHEELOUTMOUSE"),
     "WHEELDOWNMOUSE": ("WHEELDOWNMOUSE", "WHEELINMOUSE", "WHEELOUTMOUSE"),
@@ -151,17 +144,15 @@ def passes_to_navigation(context, event) -> bool:
     keymaps = [keyconfig.keymaps.get(name) for name in names]
     return first_binding(keymaps, event) in _VIEW_OPERATORS
 
-# Every draw handler currently installed by a running operator.  Kept at
-# module level so unregister() can remove leftovers even if an operator
-# instance died without cleaning up.
+# Draw handlers installed by running operators. Module level so unregister() can remove
+# leftovers from an operator that died without cleaning up.
 _live_draw_handles: list = []
-# The callable status bar is shared across Blender windows.
+# The move in progress; one at a time, since the status bar draw is shared by all windows.
 _running_move = None
 
 
 def remove_all_draw_handlers():
-    """Undo moves in progress, remove every draw handler and give the status
-    bar back (used on unregister)."""
+    """On unregister: undo a running move, free the status bar, remove all draw handlers."""
     if _running_move is not None:
         _running_move.cancel(bpy.context)
     for handle in _live_draw_handles[:]:
@@ -187,9 +178,8 @@ def _remove_handler(handle):
 def reached(position: Vector, target: Vector, pixel_size=None) -> bool:
     """Whether *position* is on *target*, allowing for float32 rounding.
 
-    The tolerance is relative to the coordinates and, when the size of a
-    pixel there is known, at most a twentieth of it, so a point visibly off
-    the target never counts as on it, at any scene scale.
+    The tolerance scales with the coordinates and, when the pixel size there is known, is
+    at most 1/20 pixel, so a visibly off point never counts as on target at any scale.
     """
     scale = max(1.0, max(abs(c) for c in target), max(abs(c) for c in position))
     tolerance = 1e-5 * scale
@@ -202,7 +192,7 @@ def reached(position: Vector, target: Vector, pixel_size=None) -> bool:
 # What the last move collected (sidebar) and the move's settings
 # ----------------------------------------------------------------------
 
-# Per scene, in memory only: nothing about a move is saved into the .blend.
+# Per scene, in memory only (never saved to the .blend).
 BuildSummary = namedtuple("BuildSummary", "points limit_exceeded simplified skipped backend "
                                          "large_mesh_limit", defaults=(False,))
 _last_builds: dict = {}
@@ -222,8 +212,7 @@ def last_build(scene) -> "BuildSummary | None":
         key = scene.as_pointer()
         entry = _last_builds.get(key)
         if entry is not None:
-            # A reference to a removed scene is invalid even if Blender
-            # assigns the same address to another scene later.
+            # A removed scene's reference stays invalid even if a new scene reuses its address.
             if entry[0].as_pointer() == key:
                 return entry[1]
     except ReferenceError:
@@ -367,10 +356,9 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         options={"SKIP_SAVE"},
     )
 
-    # Recorded when a move is confirmed, so Adjust Last Operation (which
-    # undoes first) and Repeat Last do what the move did: Snap To at the
-    # start decides what moves, and the A / S settings the move ended with
-    # are kept.  Empty when the operator is called from a script.
+    # Set on confirm so Adjust Last Operation (which undoes first) and Repeat Last redo the
+    # same move: the starting Snap To decides what moves, and the final A / S settings are
+    # kept. Empty when called from a script.
     start_mode: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     start_scope: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     final_scope: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
@@ -458,14 +446,13 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self.threshold_px = snap_distance_on_screen(self.snap_distance, self._ui_scale)
         self._ctrl_held = bool(event.ctrl)
 
-        # Resolve the 3-D view region we'll use for projections
         self._region, self._rv3d = _resolve_region(context)
         if not self._region or not self._rv3d:
             self.report({"WARNING"}, rpt("Move with Guides needs a 3D Viewport"))
             return False
         self.region_pointer = self._region.as_pointer()
-        # The view matrices are refreshed when the region redraws; make sure
-        # they match the current view (e.g. after a script changed it).
+        # View matrices refresh only on region redraw; update them in case a script changed
+        # the view.
         self._rv3d.update()
 
         self._start_world, self._movers = gather_movers(context)
@@ -475,12 +462,11 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                         else rpt("Nothing selected to move"))
             return False
 
-        # Mouse start
         self._start_mouse = _event_to_region(event, self._region)
         self._last_mouse = self._start_mouse.copy()
         self._solved_mouse = self._start_mouse.copy()
 
-        # Depth reference for mouse unprojection
+        # Depth reference for unprojecting the mouse
         self._start_mouse_world = screen_to_world(
             self._region, self._rv3d, self._start_mouse, self._start_world,
         )
@@ -489,8 +475,8 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             return False
         self._view_matrix = self._view_key()
 
-        # Collect the snap points (heavy work happens here, once per Snap To).
-        # Moving geometry is excluded so it can never snap to itself.
+        # Collect the snap points: the heavy part, done once per Snap To. Moving geometry is
+        # left out so it never snaps to itself.
         self._settings_at_start = _read_settings(scene)
         self.align_axes = _align_axes(scene)
         self._rebuild(context)
@@ -530,7 +516,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self.report({unexpected_level}, rpt(_MOVE_ERROR))
 
     def _handle_event(self, context, event):
-        # Cancel with Esc or RMB, as in Blender's own transform
+        # Esc / RMB cancel, as in Blender's transform
         if event.type in {"ESC", "RIGHTMOUSE"} and event.value == "PRESS":
             self.cancel(context)
             return {"CANCELLED"}
@@ -556,20 +542,19 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                 self.final_align = tuple(getattr(scene, f"snaxis_align_{a}")
                                          for a in ("x", "y", "z"))
             self._finish(context)
-            # Nothing moved and nothing changed: no undo step and no redo
-            # panel entry.  Settings changed with A / S alone are one undo
-            # step, as when they are changed in the panel.
+            # Nothing moved or changed: no undo step, no redo panel entry. Changing only the
+            # A / S settings is one undo step, as in the panel.
             return {"FINISHED"} if moved or changed else {"CANCELLED"}
 
-        # PageUp / PageDown or Alt+Wheel: Snap Distance (before navigation,
-        # which the wheel alone still does)
+        # PageUp / PageDown or Alt+Wheel: Snap Distance. Checked before navigation, which
+        # still gets the plain wheel.
         steps = snap_distance_steps(event.type, event.value, event.alt, event.ctrl,
                                     event.shift, event.oskey)
         if steps:
             self._change_snap_distance(context, steps)
             return {"RUNNING_MODAL"}
 
-        # Pass through viewport navigation (orbit / pan / zoom / numpad views)
+        # Viewport navigation (orbit / pan / zoom / numpad views) passes through
         if passes_to_navigation(context, event):
             return {"PASS_THROUGH"}
 
@@ -581,7 +566,6 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                 self._do_snap(context)
             return {"RUNNING_MODAL"}
 
-        # Mouse movement -> recalculate snap
         if event.type == "MOUSEMOVE":
             self._last_mouse = _event_to_region(event, self._region)
             self._ctrl_held = bool(event.ctrl)
@@ -591,7 +575,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         pressed = event.value == "PRESS" and not getattr(event, "is_repeat", False)
         modified = event.ctrl or event.alt or event.oskey or getattr(event, "hyper", False)
 
-        # Axis / plane constraint toggle (like G then X / Shift+X)
+        # Axis / plane constraint, like G then X / Shift+X
         if pressed and not modified and event.type in _AXIS_KEYS:
             self._sync_view()
             self._toggle_constraint(event.type, plane=event.shift)
@@ -608,9 +592,8 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self._do_snap(context)
             return {"RUNNING_MODAL"}
 
-        # All remaining events (incl. navigation keys bound to something
-        # else) are consumed so Blender defaults (Ctrl+Z, Ctrl+S, Select
-        # More ...) cannot fire mid-move.
+        # Consume everything else (including navigation keys bound to other operators) so
+        # shortcuts like Ctrl+Z, Ctrl+S or Select More cannot fire mid-move.
         return {"RUNNING_MODAL"}
 
     # ------------------------------------------------- internal helpers
@@ -641,8 +624,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self._raw_movement = Vector((0.0, 0.0, 0.0))  # before constraints
         self._view_matrix = None
 
-        # Axis / plane movement constraint (like G then X/Y/Z / Shift+X/Y/Z)
-        # None = free, "X"/"Y"/"Z" = single axis, "YZ"/"XZ"/"XY" = plane
+        # None (free), "X" / "Y" / "Z" (axis) or "YZ" / "XZ" / "XY" (plane)
         self.constraint_mode = None
 
         self._behavior = DEFAULT_SNAP_BEHAVIOR
@@ -657,12 +639,11 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self.snap_distance_changed = False
         self._ui_scale = 1.0
         self.threshold_px = float(DEFAULT_SNAP_DISTANCE_PX)   # on screen (scaled)
-        # Snap points collected during this move, per Snap To: switching back
-        # with S is instant
+        # Snap points per Snap To, kept for the move so switching back with S is instant
         self._builds = {}
         self.free_world = None
         self.applied_world = None   # where the move puts the pivot (constraint applied)
-        self.pivot_world = None     # where the pivot is (Location Lock, object constraints)
+        self.pivot_world = None     # actual pivot (after Location Lock, object constraints)
         self.current_candidate = None
         self.snap_state = STATE_NONE
         self.snapping_on = True
@@ -718,19 +699,16 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
 
     # ------------------------------------------------ constraint toggle
     def _toggle_constraint(self, axis_key: str, plane: bool):
-        """Toggle axis or plane constraint, Blender-style.
+        """Toggle an axis or plane constraint, as in Blender's transform.
 
-        X         -> constrain to X axis  (press again -> off)
-        Shift+X   -> constrain to YZ plane (press again -> off)
+        X -> X axis, Shift+X -> YZ plane; the same key again turns it off.
         """
         if plane:
-            # Shift+X -> YZ plane, Shift+Y -> XZ plane, Shift+Z -> XY plane
             plane_map = {"X": "YZ", "Y": "XZ", "Z": "XY"}
             target = plane_map[axis_key]
         else:
-            target = axis_key  # "X", "Y", or "Z"
+            target = axis_key
 
-        # Toggle: same constraint again -> free
         if self.constraint_mode == target:
             self.constraint_mode = None
         else:
@@ -755,7 +733,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         scene = context.scene
         has_other_selected = self._is_edit
         if not self._is_edit:
-            # Children of a moving object move with it and are no targets
+            # Children of a moving object move with it, so they are not targets
             moving = {m.obj.as_pointer() for m in self._movers}
             has_other_selected = any(
                 obj.type == "MESH" and obj.as_pointer() not in moving
@@ -792,11 +770,10 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         return self._rv3d.perspective_matrix.copy(), self._region.width, self._region.height
 
     def _sync_view(self):
-        """Re-anchor mouse tracking after the user navigated the viewport.
+        """Re-anchor mouse tracking after the view was navigated.
 
-        Movement is measured on a view-aligned plane, so after orbit / pan /
-        zoom the old anchor no longer matches and the selection would jump.
-        Rebase the anchor so the free position stays continuous.
+        Movement is measured on a view-aligned plane, so after orbit / pan / zoom the old
+        anchor would make the selection jump. Rebasing keeps the free position continuous.
         """
         current = self._view_key()
         if current == self._view_matrix:
@@ -833,15 +810,14 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         )
         self.free_world = self._start_world + movement
 
-        # Use the projected vertex/object position for screen-space filtering,
-        # NOT the raw mouse cursor (which may be offset from the actual geometry).
+        # Filter on screen around the moved point's projection, not the mouse cursor,
+        # which can be offset from the geometry.
         free_screen = world_to_screen(self._region, self._rv3d, self.free_world)
         if free_screen is None:
-            free_screen = self._last_mouse  # fallback if behind camera
+            free_screen = self._last_mouse  # behind the camera
 
-        # Align Only works on the axes the constraint lets the point move
-        # along; on none of them (X on with a Y constraint) it pauses rather
-        # than snapping to vertices instead.
+        # Align Only uses only the axes the constraint allows. With none left (X on, Y
+        # constraint) it pauses instead of falling back to vertex snapping.
         scene = context.scene
         search, exact = snap_rule(self._behavior, self._ctrl_held)
         self.align_axes = _align_axes(scene)

@@ -3,33 +3,29 @@
 
 """Japanese translation of the add-on's interface.
 
-Blender translates labels, property names, tooltips and enum items through
-the messages registered here when the interface language is Japanese.  Text
-the add-on assembles itself (viewport labels, format strings) goes through
-``iface`` / ``tip`` / ``rpt`` explicitly.
+Blender translates labels, property names, tooltips and enum items with the
+messages registered here. Text the add-on builds itself (viewport labels,
+format strings) goes through ``iface`` / ``tip`` / ``rpt``.
 
-Words Blender already translates (BLENDER_WORDS) are deliberately left out:
-messages registered here apply to the whole of Blender, so registering a
-common word would change it in Blender's own interface too.  A word that only
-newer versions translate is registered with the same translation, which
-changes nothing where Blender has it.  tests/headless_test_runner.py checks
-that no message below collides with Blender's catalog and that every word in
-BLENDER_WORDS is translated by it.
+Words Blender already translates (BLENDER_WORDS) are left out on purpose:
+registered messages apply to all of Blender, so registering a common word
+would change Blender's own interface too. A word only newer versions
+translate is registered with the same translation, which changes nothing
+where Blender has it. tests/headless_test_runner.py checks both rules.
 """
 
 import bpy
 
-# Words the add-on shows and leaves to Blender's own catalog (identical in
-# Blender 4.0 to 5.3).
+# Words left to Blender's catalog (the same in Blender 4.0 to 5.3).
 BLENDER_WORDS = (
     "Snap To", "Selected Objects", "Visible Objects", "Collection", "Snapping",
     "Object Mode", "Edit Mode", "Confirm", "Cancel", "Axis", "Plane", "Off", "Display",
     "Advanced", "Offset",
 )
 
-# English message -> Japanese, default translation context ("*").
+# English message -> Japanese, in the default context ("*").
 MESSAGES = {
-    # Translated by Blender from 5.x only (same words there)
+    # Blender translates this only from 5.x (with the same words)
     "Snap Distance": "スナップ距離",
 
     # Operator
@@ -70,7 +66,7 @@ MESSAGES = {
         "指定したコレクションと、その子コレクションにある表示中のメッシュにスナップします",
     "Collection to snap to, including its child collections":
         "スナップ先にするコレクション（子コレクションを含む）",
-    # Short enough for the label column of the sidebar at its default width
+    # Short enough for the sidebar's label column at its default width
     "Align Only": "座標合わせ",
     "Line up the X coordinate with nearby vertices instead of snapping onto them. "
     "Press A while moving to switch":
@@ -160,7 +156,7 @@ MESSAGES = {
         "スナップ点の上限に達したため、遠くのオブジェクトは点を減らしています",
 }
 
-# Operator names are looked up in the "Operator" context as well.
+# Operator names are also looked up in the "Operator" context.
 OPERATOR_MESSAGES = ("Move with Guides",)
 
 LOCALES = ("ja_JP",)
@@ -186,16 +182,16 @@ def unregister():
 
 
 def iface(msgid: str) -> str:
-    """Interface text in the current language (when Translate Interface is on)."""
+    """Interface text in the current language (if Translate Interface is on)."""
     return bpy.app.translations.pgettext_iface(msgid)
 
 
 def tip(msgid: str) -> str:
-    """Tooltip text in the current language (when Translate Tooltips is on)."""
+    """Tooltip text in the current language (if Translate Tooltips is on)."""
     return bpy.app.translations.pgettext_tip(msgid)
 
 
 def rpt(msgid: str) -> str:
-    """Report text in the current language (when Translate Reports is on)."""
+    """Report text in the current language (if Translate Reports is on)."""
     fn = getattr(bpy.app.translations, "pgettext_rpt", None) or bpy.app.translations.pgettext_iface
     return fn(msgid)

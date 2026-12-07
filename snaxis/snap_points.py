@@ -14,25 +14,25 @@ from mathutils import Vector
 
 from .utils import DEFAULT_SEARCH_BACKEND, object_center_world, world_to_screen
 
-# Bounding-box corners plus origin used as stand-ins for an over-budget object.
+# Bounding-box corners plus origin: the stand-ins for an over-budget object.
 PROXY_POINTS = 9
 # Fixed seed so down-sampling is reproducible.
 _SAMPLE_SEED = 0x5C11
-# A bulk read costs 12 bytes per vertex before filtering. Larger targets get
-# a bounded sample even when the user sets a very high snap point limit.
+# A bulk read costs 12 bytes per vertex before filtering, so larger meshes get a bounded
+# sample even when the user sets a very high snap point limit.
 _MAX_BULK_VERTICES = 1_000_000
 _MAX_SPARSE_SAMPLE = 50_000
 
-# Follow explicit Blender data references, including node groups nested inside
-# other groups and collection inputs. Scenes and unrelated data types would
-# connect otherwise independent objects.
+# ID types followed when finding dependencies: explicit data references, including nested
+# node groups and collection inputs.  Scenes and unrelated types would link independent
+# objects.
 _DEPENDENCY_IDS = {"OBJECT", "MESH", "CURVE", "ARMATURE", "LATTICE", "COLLECTION",
                    "NODETREE", "KEY"}
 _GEOMETRY_CONSTRAINTS = {"SHRINKWRAP", "GEOMETRY_ATTRIBUTE", "FOLLOW_PATH", "CLAMP_TO", "SPLINE_IK"}
 _VERTEX_PARENT_TYPES = {"VERTEX", "VERTEX_3"}
 _GEOMETRY_DRIVER_PROPERTIES = {"active_shape_key", "bound_box", "data", "dimensions"}
-# Other object-valued modifier inputs can read evaluated geometry, such as a
-# Boolean operand, a Shrinkwrap target, or the cap meshes of an Array.
+# Modifier object inputs that read only the object's transform.  Other object inputs can
+# read its evaluated geometry (Boolean operand, Shrinkwrap target, Array caps).
 _TRANSFORM_ONLY_MODIFIER_INPUTS = {
     "ARRAY": {"offset_object"},
     "CAST": {"object"},
@@ -65,7 +65,7 @@ class BuildResult:
     obj_index: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int32))
     is_bounds: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     obj_names: List[str] = field(default_factory=list)
-    # Real vertices registered (stand-in points not included)
+    # Real vertices collected (stand-ins not included)
     source_vertex_count: int = 0
     limit_exceeded: bool = False
     # Objects represented only by bounding-box corners + origin
@@ -74,11 +74,11 @@ class BuildResult:
     partial_objects: List[str] = field(default_factory=list)
     # Objects left out by one of the collection limits
     skipped_objects: List[str] = field(default_factory=list)
-    # Point indices that must never be returned (for callers that register
-    # points they want to keep out of the results)
+    # Point indices never returned as candidates
     exclude_indices: set = field(default_factory=set)
-    # Candidate search method: one of utils.SEARCH_BACKENDS
+    # One of utils.SEARCH_BACKENDS
     backend: str = DEFAULT_SEARCH_BACKEND
+    # A mesh over _MAX_BULK_VERTICES was sampled or skipped
     large_mesh_limit: bool = False
     _cache: dict = field(default_factory=dict, repr=False)
 
@@ -108,18 +108,17 @@ def _edited_meshes(context, active_obj):
 
 
 def _collect_scope_objects(context, active_obj):
-    """Return mesh objects that match the current Target Scope setting.
+    """Return the mesh objects of the current Target Scope.
 
-    Whatever is being moved is removed later (whole objects in Object Mode,
-    the moving vertices in Edit Mode), so the scopes list what could be a
-    target in principle.
+    Moving geometry is removed later (whole objects in Object Mode, moving vertices in
+    Edit Mode), so this lists every possible target.
     """
     scene = context.scene
     scope = scene.snaxis_target_scope
 
     if scope == "SELF":
-        # The meshes being edited (several with multi-object editing); in
-        # Object Mode the active object, which then moves as a whole.
+        # Edit Mode: every edited mesh (multi-object editing).  Object Mode: the active
+        # object, which then moves as a whole.
         edited = _edited_meshes(context, active_obj)
         if edited:
             return edited
@@ -139,8 +138,8 @@ def _collect_scope_objects(context, active_obj):
         if coll:
             space = context.space_data
             viewport = space if isinstance(space, bpy.types.SpaceView3D) else None
-            # all_objects includes objects of nested child collections;
-            # hidden objects are skipped like in the All Visible scope.
+            # all_objects includes nested child collections; hidden objects are
+            # skipped as in the All Visible scope.
             return [obj for obj in coll.all_objects
                     if obj.type == "MESH" and obj.visible_get(
                         view_layer=context.view_layer, viewport=viewport)]
@@ -153,8 +152,9 @@ def _collect_scope_objects(context, active_obj):
 def _sync_edit_meshes(objects):
     """Flush pending Edit Mode changes so ``mesh.vertices`` is current.
 
-    While an object is in Edit Mode its live geometry is in a BMesh and
-    ``obj.data.vertices`` keeps the state from the last mode switch.
+    In Edit Mode the live geometry is in a BMesh; ``obj.data.vertices`` keeps the state
+    from the last mode switch.  Returns the meshes over ``_MAX_BULK_VERTICES``, which are
+    not flushed.
     """
     seen, oversized = set(), set()
     for obj in objects:
@@ -183,7 +183,7 @@ def _to_world(local, matrix) -> np.ndarray:
 
 
 def _sample_large_mesh(mesh, size, rng):
-    """Read one vertex per interval without arrays sized to the full mesh."""
+    """Sample one random vertex per index interval, without arrays sized to the full mesh."""
     size = min(size, _MAX_SPARSE_SAMPLE)
     vertices = mesh.vertices
     edges = np.arange(size + 1, dtype=np.int64) * len(vertices) // size
@@ -195,7 +195,7 @@ def _sample_large_mesh(mesh, size, rng):
 
 
 def _proxy_coords(source, local=None) -> np.ndarray:
-    """Bounding-box corners and origin, using eligible coordinates if supplied."""
+    """World-space bounding-box corners and origin; from *local* (eligible vertices) if given."""
     if local is None:
         corners = np.array(source.bound_box, dtype=np.float64)
     else:
@@ -235,7 +235,10 @@ def _object_mode_dependencies(users, roots):
 
 
 def _transform_depends_on(obj, source, source_moves):
-    """Whether the source can move the user's origin or axes."""
+    """Whether *source* can move the origin or axes of *obj* (one of its users).
+
+    *source_moves*: the source's transform can change, not only its geometry.
+    """
     if obj.parent == source and (source_moves or obj.parent_type in _VERTEX_PARENT_TYPES):
         return True
     for constraint in obj.constraints:
@@ -293,8 +296,8 @@ def _node_modifier_uses_object(modifier, source):
 
 
 def _edit_mode_dependencies(users, edited_data):
-    # Shared mesh instances still contribute stationary vertices. Their
-    # geometry can feed other objects even when their own transforms stay put.
+    # Objects sharing an edited mesh stay targets (their vertices that do not move remain),
+    # but their geometry changes and can feed other objects.
     edit_objects = {obj for mesh in edited_data for obj in users.get(mesh, ())
                     if isinstance(obj, bpy.types.Object) and obj.data == mesh}
     geometry = edited_data | edit_objects
@@ -309,8 +312,8 @@ def _edit_mode_dependencies(users, edited_data):
                 transform_changes = _transform_depends_on(user, source, source_moves)
                 if isinstance(source, bpy.types.Object):
                     geometry_changes = _modifier_depends_on(user, source, source_moves)
-                    # Preserve conservative traversal for other references
-                    # once an object's transform really can change.
+                    # Any other reference to a moving object: conservatively assume
+                    # the user's transform changes too.
                     if source_moves and not geometry_changes:
                         transform_changes = True
             if geometry_changes and user not in geometry:
@@ -333,6 +336,7 @@ def _moving_dependencies(roots, edited_data):
 
 def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view,
                         budget, backend) -> BuildResult:
+    """Collect the snap points for one move (see detector.build_spatial_tree)."""
     active_obj = active_obj or context.active_object
 
     candidates = _collect_scope_objects(context, active_obj)
@@ -357,7 +361,7 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
     oversized_edits = _sync_edit_meshes(chain(roots, candidates))
     depsgraph = context.evaluated_depsgraph_get()
 
-    # Nearest objects first (and objects in view before the rest).
+    # Objects in view first, then nearest first.
     anchor = object_center_world(active_obj) if active_obj else object_center_world(candidates[0])
 
     def order_key(obj):
@@ -385,27 +389,26 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
         edited = obj.mode == "EDIT"
         use_edit_mesh = edited or moving is not None
         if remaining <= 0 and not use_edit_mesh:
-            # The budget is used up (possibly exactly, by the objects before):
-            # whatever this object has is left out, so the limit counts as
-            # reached.  An empty mesh without modifiers has nothing to lose.
+            # Budget used up (possibly exactly): this object is left out, so the limit
+            # counts as reached, unless it is an empty mesh with nothing to lose.
             if _may_have_points(obj):
                 over_budget = True
                 skipped_objects.append(obj.name)
             continue
         if use_edit_mesh:
-            # The edit mesh, so indices match the moving vertex indices
+            # Edit mesh, so indices match the moving vertex indices
             source = obj
         else:
             source = obj.evaluated_get(depsgraph)
-        # Mesh objects already expose their evaluated mesh through data. Read
-        # directly instead of allocating a second full mesh with to_mesh().
+        # Mesh objects expose their evaluated mesh as .data; reading it avoids a second
+        # full mesh from to_mesh().
         mesh = source.data
         if mesh is None:
             continue
         count = len(mesh.vertices)
         large = count > _MAX_BULK_VERTICES
         if mesh in oversized_edits or (large and use_edit_mesh):
-            # The unfiltered bounds can include moving or hidden vertices.
+            # Skipped, not proxied: unfiltered bounds can include moving or hidden vertices.
             large_mesh_limit = True
             skipped_objects.append(obj.name)
             continue
@@ -441,8 +444,8 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
 
         proxy = _proxy_coords(source, local if use_edit_mesh or filtered else None)
         proxy = proxy[np.isfinite(proxy).all(axis=1)]
-        # The per-mesh sample is already bounded. Only the points that can
-        # actually be collected from it compete for the overall budget.
+        # A large mesh's count is its already bounded sample: only points that can
+        # actually be collected compete for the budget.
         needed = count + len(proxy) if large else count
         first_overflow = not over_budget and needed > remaining
         over_budget |= first_overflow
@@ -455,8 +458,8 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             remaining -= len(proxy)
         sample = count if not over_budget else 0
         if first_overflow:
-            # Fill the budget with a sample of this object, keeping up to
-            # a tenth of it for the stand-ins of the objects after it.
+            # Fill the budget with a sample of this object, keeping up to a tenth
+            # for the stand-ins of later objects.
             later = len(candidates) - pos - 1
             reserve = min(PROXY_POINTS * later, budget // 10, remaining)
             sample = min(count, remaining - reserve)

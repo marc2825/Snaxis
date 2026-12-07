@@ -3,16 +3,14 @@
 
 """The add-on's own keymap item: Move with Guides on Shift+F in the 3D View.
 
-The item is added to the "3D View" keymap of the add-on keyconfig when the
-add-on registers and removed again when it unregisters; nothing else in any
-keymap is touched.  Shift+F is free in Blender's Object Mode, Edit Mode and
-3D View keymaps.  Users change or turn off the key in the add-on preferences
-(which show the item as the user keymap has it) or in Preferences > Keymap,
-and Blender keeps the change with the preferences.
+The item is added to the add-on keyconfig's "3D View" keymap on register and
+removed on unregister; no other keymap item is touched. Shift+F is free in
+Blender's Object Mode, Edit Mode and 3D View keymaps. Users change or turn off
+the key in the add-on preferences or Preferences > Keymap, and Blender saves
+the change.
 
-The per-scene "Enable Snaxis" setting does not touch the keymap: the
-operator's poll() checks the scene, and when it fails the key press goes on
-to whatever else is bound to it.
+"Enable Snaxis" (per scene) leaves the keymap alone: the operator's poll()
+checks the scene, and when it fails the key goes on to whatever else uses it.
 """
 
 import bpy
@@ -26,7 +24,7 @@ _addon_keymaps: list = []              # [(km, kmi), ...] registered by this add
 
 
 def register_keymaps():
-    """Add the item to the add-on keyconfig (absent in background mode)."""
+    """Add the item to the add-on keyconfig (which is None in background mode)."""
     wm = getattr(bpy.context, "window_manager", None)
     kc = wm.keyconfigs.addon if wm else None
     if not kc or _addon_keymaps:
@@ -46,7 +44,7 @@ def unregister_keymaps():
 
 
 def user_item():
-    """``(km, kmi)``: the item as the user keymap has it (for the preferences), or None."""
+    """``(km, kmi)`` of the item in the user keymap (shown in the preferences), or None."""
     wm = getattr(bpy.context, "window_manager", None)
     kc = wm.keyconfigs.user if wm else None
     km = kc.keymaps.get(KEYMAP_NAME) if kc else None

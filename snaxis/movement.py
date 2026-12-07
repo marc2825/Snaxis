@@ -11,7 +11,10 @@ from mathutils import Vector
 from .utils import apply_constraint, world_to_local_matrix, world_to_location_matrix
 
 
+# More selected vertices than this raise EditMoveTooLarge.
 _MAX_EDIT_MOVE_VERTICES = 500_000
+# Most faces + vertices whose normals are updated locally (also at most 1/8 of the
+# mesh); past that the whole mesh's normals are updated.
 _MAX_LOCAL_NORMAL_ITEMS = 4096
 
 
@@ -42,7 +45,7 @@ class _ObjectMover:
 
 
 def _normal_region(bm, initial_coords):
-    """Collect affected faces and vertices once, keeping the cache small."""
+    """Faces and vertices whose normals the move affects; None if too many to cache."""
     limit = min(_MAX_LOCAL_NORMAL_ITEMS, max(32, (len(bm.faces) + len(bm.verts)) // 8))
     if len(initial_coords) > limit:
         return None
@@ -145,19 +148,18 @@ def has_moving_ancestor(obj, moving_ptrs) -> bool:
 def gather_movers(context, scope=None):
     """Return ``(pivot_world, movers)`` for the current selection.
 
-    Object Mode: every selected editable object (falling back to the active
-    one); children of a moving parent are left to the parent.  With Snap To
-    set to Selected Objects only the active object moves, because the other
-    selected objects are what it snaps to.  The pivot is the active object's
-    origin when it moves, otherwise the median origin.  *scope* overrides
-    the scene's Snap To for this decision (a redo uses the move's own).
+    Object Mode: the selected editable objects, or the active one if none;
+    children of a moving parent move with it. With Snap To = Selected Objects
+    only the active object moves, as the other selected ones are the targets.
+    Pivot: the active object's origin if it moves, else the median origin.
+    *scope* overrides the scene's Snap To (a redo passes the move's own).
 
-    Edit Mode: the selected vertices of every mesh in Edit Mode; the pivot
-    is their median point.  ``movers`` is empty when nothing would move.
-    See pivot_objects() for where the pivot is once the movers moved.
+    Edit Mode: the selected vertices of all meshes in Edit Mode; the pivot is
+    their median. ``movers`` is empty when nothing would move.
+    pivot_objects() gives the pivot after the movers moved.
     """
-    # matrix_world can be stale (right after undo, or when a script changed
-    # transforms); the parent-space conversion relies on it.
+    # matrix_world can be stale (after undo, or a script changing transforms);
+    # the parent-space conversion relies on it.
     context.view_layer.update()
     active = context.active_object
 
@@ -170,8 +172,7 @@ def gather_movers(context, scope=None):
             raise EditMoveTooLarge
         for obj in objects:
             bm = bmesh.from_edit_mesh(obj.data)
-            # Iteration order matches mesh.vertices after the edit mesh is
-            # flushed. Keep references only to selected vertices.
+            # Index i matches mesh.vertices once the edit mesh is flushed.
             sel = {}
             for i, vert in enumerate(bm.verts):
                 if vert.select:
@@ -214,10 +215,10 @@ def gather_movers(context, scope=None):
 
 
 def pivot_objects(context, movers) -> list:
-    """Objects whose evaluated origins give the pivot (Object Mode), or [].
+    """Objects whose evaluated origins give the pivot in Object Mode, else [].
 
-    The active object when it moves (itself or with a moving parent), else
-    every moving object (the median origin), as in gather_movers().
+    The active object if it moves (itself or via a moving parent), else all
+    movers (median origin), as in gather_movers().
     """
     if context.mode == "EDIT_MESH" or not movers:
         return []
@@ -230,7 +231,7 @@ def pivot_objects(context, movers) -> list:
 
 
 def restore_movers(movers, attempted=None):
-    """Keep restoring the remaining movers if one of them has become invalid."""
+    """Restore the first *attempted* movers (default: all) in reverse, past any failure."""
     count = len(movers) if attempted is None else attempted
     for index in range(count - 1, -1, -1):
         try:
@@ -240,11 +241,11 @@ def restore_movers(movers, attempted=None):
 
 
 def constrained_drag(start, end, pivot, rv3d, mode):
-    """Translate along an axis or plane using two rays through the cursor.
+    """World delta along an axis or plane, from the mouse rays at *start* and *end*.
 
-    Subtract the solution at the initial cursor to preserve its grab offset.
-    Dampen the inverse below a sine of 0.2 so a nearly edge-on view cannot
-    turn a few pixels of motion into a very large world-space move.
+    Subtracting the solution at *start* keeps the grab offset. Divisors are
+    clamped at a sine of 0.2 so a nearly edge-on view cannot turn a few pixels
+    into a huge move.
     """
     if mode is None:
         return end - start
@@ -266,7 +267,7 @@ def constrained_drag(start, end, pivot, rv3d, mode):
             delta = Vector((0.0, 0.0, 0.0))
             delta[index] = length
             return delta
-        # Intersect the ray with the plane through the start point.
+        # Intersect the ray with the constraint plane through the pivot.
         amount = offset[index] * component / max(component * component, 0.04)
         return apply_constraint(offset - ray * amount, mode)
 

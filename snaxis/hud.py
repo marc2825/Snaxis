@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Words shown during a move: viewport labels, the mode lines and the status bar.
+"""Text shown during a move: viewport labels, mode lines and the status bar.
 
-A label is a list of runs ``(text, role)``; drawing.py turns roles into
-colours.  Roles: ``"text"``, ``"muted"``, ``"accent"`` (the snap colour),
-``"warning"``, and ``GAP`` for extra space between groups.
+A label is a list of ``(text, role)`` runs; drawing.py maps roles to colours:
+``"text"``, ``"muted"``, ``"accent"`` (snap colour), ``"warning"``, and ``GAP``
+(extra space between groups).
 """
 
 import bpy
@@ -36,8 +36,8 @@ def _number(value: float) -> str:
 
 
 def format_length(value: float, scene) -> str:
-    """A length in the scene's units (Scene > Units), like Blender's header:
-    in the chosen Length unit, or the fitting one when it is Adaptive."""
+    """A length in the scene's units, as Blender's header shows it: the chosen
+    Length unit, or the fitting one when Length is Adaptive."""
     units = getattr(scene, "unit_settings", None)
     if units is None or units.system == "NONE":
         return f"{value:.3f}"
@@ -63,10 +63,10 @@ def target_text(cand) -> str:
 
 
 def candidate_runs(cand, state, distance_text=None) -> list:
-    """Label next to the snap point: state, what it is, and how far it is.
+    """Label next to the snap point: state, target and distance.
 
     Projected: Snap Exactly, but a constraint or Location Lock keeps the
-    moving point off the snap point (the distance says how far).
+    moving point off the snap point; the distance says how far off.
     """
     runs = []
     if state == STATE_SNAPPED:
@@ -112,10 +112,10 @@ def empty_reason(scope, is_edit, has_collection) -> str:
 
 def mode_lines(scope, align_axes, align_blocked, constraint, empty, limit_exceeded,
                snap_distance=None, *, large_mesh_limit=False) -> list:
-    """Lines in the corner of the viewport: the settings S and A switch, and notes.
+    """Lines in the viewport corner: the settings S and A switch, plus notes.
 
-    *empty*: the reason from empty_reason() when there is nothing to snap to.
-    *snap_distance*: the px once PageUp / PageDown or Alt+Wheel changed it.
+    *empty*: empty_reason() when there is nothing to snap to.
+    *snap_distance*: px, shown once PageUp / PageDown or Alt+Wheel changed it.
     """
     first = [
         (iface("Snap To"), "muted"), (scope_name(scope), "text"), GAP,
@@ -142,8 +142,8 @@ def mode_lines(scope, align_axes, align_blocked, constraint, empty, limit_exceed
 def status_items(behavior) -> list:
     """Status bar during a move: ``[(icons, label), ...]``.
 
-    The labels are translated by the status bar itself; Confirm, Cancel, Axis,
-    Plane and Snap To use Blender's own words.
+    The status bar translates the labels; Confirm, Cancel, Axis, Plane and
+    Snap To are Blender's own words.
     """
     ctrl = "Snap Exactly" if behavior == SNAP_PULL else "Move Freely"
     return [
@@ -166,7 +166,7 @@ _KEY_NAMES = {
 
 
 def status_text(behavior) -> str:
-    """The status bar as one line of text (when it cannot be drawn with icons)."""
+    """The status bar as one line of text, for when icons cannot be drawn."""
     parts = []
     for icons, label in status_items(behavior):
         names = [_KEY_NAMES.get(icon, icon) for icon in icons]
@@ -179,7 +179,7 @@ def status_text(behavior) -> str:
 
 
 def limit_detail(simplified: int, skipped: int) -> str:
-    """Second line of the sidebar's limit warning (short: the sidebar is narrow)."""
+    """Second line of the sidebar's limit warning (kept short for the narrow sidebar)."""
     if skipped:
         return iface("{simplified} simplified, {skipped} left out").format(
             simplified=simplified, skipped=skipped)

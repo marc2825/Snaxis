@@ -3,42 +3,34 @@
 
 """Snap point collection (build) and candidate search (find).
 
-Snap points are collected once when a move starts and stay static for the
-whole modal session.  Targets use the evaluated geometry (modifiers applied),
-except meshes being edited, whose flushed edit mesh is used so vertex indices
-match the BMesh.  Vertices that are being moved are left out before anything
-is counted.
+Snap points are collected once when a move starts and stay fixed for the modal session.
+Targets use evaluated geometry (modifiers applied); meshes in Edit Mode use the flushed
+edit mesh so vertex indices match the BMesh.  Moving vertices are removed before the
+budget is counted.
 
-``Max Vertex Budget`` caps the total number of snap points.  Objects are taken
-nearest first (objects in view first when the view is known).  The first
-object that does not fit is represented by its bounding-box corners and origin
-plus a uniform random sample of its vertices, keeping up to a tenth of the
-budget for later objects; those get the nine stand-in points (or their own
-vertices when they have no more than nine) while the budget lasts, and the
-rest are skipped.
+``Max Vertex Budget`` caps the total point count.  Objects are taken nearest first (in-view
+objects first when the view is known).  The first object that does not fit gets its
+bounding-box corners, origin and a random vertex sample, leaving up to a tenth of the
+budget for later objects.  Those get the nine stand-in points (or their own vertices if
+they have nine or fewer) while the budget lasts; the rest are skipped.
 
-Candidates are decided in screen space: a point qualifies when its projection
-lies within the snap threshold of the moving point (and within the 3D search
-radius).  Two interchangeable backends (Advanced Settings > Snap Search) find
-the points to check; both check them exactly, so they return the same
-candidates in the same order:
+A point is a candidate when it projects within the snap threshold of the moving point and
+lies within the 3D search radius.  Two backends (Advanced Settings > Snap Search) find the
+points to test.  Both apply the same exact tests, so they return the same candidates in
+the same order:
 
-- ``GRID`` (default): all points are projected once per view and binned into
-  cells the size of the snap threshold; a query reads the cells around the
-  moving point.  Projections are redone only when the view changes.
-- ``KDTREE`` (experimental): a ``mathutils.kdtree.KDTree`` is built once per
-  move, independent of the view.  The points that can project inside the
-  snap disk form a cone from the viewpoint (a cylinder in orthographic
-  views); a query covers the part of it within the depth range of the 3D
-  search radius with a chain of spheres, collects the points in them, and
-  projects only those.  A plain range query around the moving point would
-  not narrow anything: the search radius spans half the screen.  The tree
-  stores single-precision coordinates, so the spheres are slightly enlarged
-  and the exact tests follow.  The tree is only a pre-filter: the point
-  nearest in 3D is often not the one nearest on screen.
+- ``GRID`` (default): project all points once per view and bin them into cells of the
+  threshold size; a query reads the cells around the moving point.
+- ``KDTREE`` (experimental): a ``mathutils.kdtree.KDTree`` built once per move, independent
+  of the view.  Points that can project into the snap disk lie in a cone from the
+  viewpoint (a cylinder in orthographic views).  A query covers the part of the cone
+  within the search radius's depth range with a chain of spheres and projects only the
+  points found.  A plain range query around the moving point would not narrow anything:
+  the search radius spans half the screen.  The tree stores float32, so the spheres are
+  slightly enlarged.  It is only a pre-filter: the point nearest in 3D is often not the
+  one nearest on screen.
 
-Axis Align (``find_axis_candidates``) uses per-axis sorted values with either
-backend.
+Axis Align (``find_axis_candidates``) uses per-axis sorted values with either backend.
 """
 
 import math
@@ -60,32 +52,29 @@ from .utils import (
     world_to_screen,
 )
 
-# Candidates closer than this on screen count as overlapping; among them the
-# one nearest in 3D wins.
+# Candidates closer than this on screen count as overlapping; the one nearest in 3D wins.
 SCREEN_TIE_PX = 2.0
-# Number of best candidates returned (the ranking itself covers all of them).
+# Number of candidates returned (all of them are ranked).
 MAX_RESULTS = 16
-# Distinct axis values examined per direction and axis in Axis Align mode.
-# Screen distance grows monotonically away from the current value, so the
-# nearest values are always among them.
+# Distinct axis values examined per axis and direction in Axis Align mode.  Screen distance
+# grows monotonically away from the current value, so the nearest values are among them.
 MAX_AXIS_VALUES = 8
-# |view direction . axis| above this means the axis points (almost) straight
-# into the screen: alignment along it is invisible and cannot be steered by
-# the mouse, so it is skipped.
+# Axes with |view direction . axis| above this point into the screen: alignment along them
+# is invisible and the mouse cannot steer it, so they are skipped.
 VIEW_PARALLEL_LIMIT = 0.98
+# Cell coordinates are clamped to +-this so packed int64 cell keys cannot overflow.
 _CELL_LIMIT = 2 ** 30
-# The KD-tree keeps float32 coordinates.  Its range query is widened by these
-# (relative to the radius, and to the coordinate magnitude, which bounds the
-# rounding of the stored and queried points) so it never drops a point that is
-# within the radius in float64; the exact test follows.
+# KD-tree range queries are widened by these (relative to the radius, and to the coordinate
+# magnitude, which bounds float32 rounding of stored and queried points) so no point within
+# the float64 radius is dropped; the exact test follows.
 _KD_RADIUS_REL_PAD = 1e-5
 _KD_COORD_REL_PAD = 1e-6
-# Points converted to Python lists at a time while filling the KD-tree.
+# Points converted to Python lists per chunk while filling the KD-tree.
 _KD_INSERT_CHUNK = 65_536
-# Spheres (KD-tree range queries) covering the cone of sight per query.
+# Max spheres (KD-tree range queries) covering the cone of sight per query.
 _KD_MAX_SPHERES = 64
-# Views whose matrix is worse conditioned than this are searched without
-# narrowing (the cone could be off by more than the padding).
+# Views with a worse condition number are searched without narrowing (the cone could be
+# off by more than the padding).
 _KD_MAX_CONDITION = 1e10
 
 
@@ -95,23 +84,20 @@ _KD_MAX_CONDITION = 1e10
 
 @dataclass
 class SnapCandidate:
-    """A single snap target returned by the find functions.
+    """A snap target returned by the find functions.
 
-    type values:
-      POINT / BOUNDS                - regular proximity snap
-      ALIGN_X / ALIGN_Y / ALIGN_Z  - axis-clipping mode
+    type: POINT / BOUNDS (proximity snap) or ALIGN_X / ALIGN_Y / ALIGN_Z (axis align).
 
-    Lists of candidates are ordered best first: by screen distance, with
-    candidates within ``SCREEN_TIE_PX`` of each other ordered by distance in
-    3D (to the moving point, or along the axis for ALIGN_*).  POINT / BOUNDS
-    candidates that tie on both (coincident points) keep the order in which
-    they were collected.
+    Lists are ordered best first by screen distance.  Candidates within ``SCREEN_TIE_PX``
+    of each other are ordered by 3D distance (to the moving point, or along the axis for
+    ALIGN_*).  POINT / BOUNDS candidates tied on both (coincident points) keep their
+    collection order.
     """
     type: str
     location: Vector     # world-space snap destination
-    reference_co: Vector # the reference point this candidate relates to
-    screen_dist: float   # distance from the moving point on screen, in pixels
-    score: float         # sort key derived from screen_dist (lower = better)
+    reference_co: Vector # moving point, or the source snap point for ALIGN_*
+    screen_dist: float   # screen distance from the moving point, in pixels
+    score: float         # sort key from screen_dist (lower is better)
     target_name: str = ""
 
 
@@ -128,10 +114,10 @@ def _backend_from_prefs(prefs) -> str:
 
 def build_from_points(coords, names=None, exclude=(),
                       backend=DEFAULT_SEARCH_BACKEND) -> BuildResult:
-    """Build a BuildResult from raw world coordinates (tools and tests).
+    """Build a BuildResult from raw world coordinates (for tools and tests).
 
-    *names*: one object name per point; ``None`` puts all points under
-    ``"Points"``.  The search index is built lazily (see prepare_search).
+    *names*: one object name per point; ``None`` puts all points under ``"Points"``.
+    The search index is built lazily (see prepare_search).
     """
     _check_backend(backend)
     coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
@@ -161,16 +147,15 @@ def build_spatial_tree(context, active_obj=None, moving_verts=None,
                        exclude_objects=None, view=None) -> BuildResult:
     """Collect the snap points for one move.
 
-    *moving_verts*: Edit Mode - ``{object: set(vertex indices)}`` of the
-    vertices being moved.  They are left out of every object that uses the
-    same mesh datablock, before the budget is counted.  ``None`` means Object
-    Mode: the moving objects (*exclude_objects*, default ``[active_obj]``)
-    and any objects that depend on the moving geometry are left out entirely.
+    *moving_verts*: Edit Mode, ``{object: set(vertex indices)}`` of the moving vertices.
+    They are removed from every object sharing the mesh datablock, before the budget is
+    counted.  ``None`` means Object Mode: the moving objects (*exclude_objects*, default
+    ``[active_obj]``) and objects depending on the moving geometry are left out entirely.
 
     *view*: optional ``(region, rv3d)``; objects in view are taken first.
 
-    The search backend comes from the add-on preferences; its view-independent
-    index (the KD-tree) is built here, as part of starting the move.
+    The backend comes from the add-on preferences; its view-independent index (the
+    KD-tree) is built here, at move start.
     """
     prefs = get_addon_prefs(context)
     budget = prefs.max_vertex_budget if prefs else DEFAULT_VERTEX_BUDGET
@@ -182,18 +167,17 @@ def build_spatial_tree(context, active_obj=None, moving_verts=None,
 
 
 def prepare_search(build: BuildResult) -> None:
-    """Build the view-independent search index of *build* now.
+    """Build the view-independent search index of *build* now (optional).
 
-    Only the KD-tree has one; the screen grid depends on the view and is
-    built by the first query in each view.  Queries build a missing index
-    themselves, so calling this is optional.
+    Only the KD-tree has one; the screen grid is built by the first query in each view.
+    Queries build a missing index themselves.
     """
     if build is not None and build.backend == SEARCH_KDTREE and build.point_count:
         _kdtree_index(build)
 
 
 def release_search(build: BuildResult) -> None:
-    """Keep the point snapshot but release indexes for an inactive scope."""
+    """Release the search indexes of an inactive scope; the points are kept."""
     build._cache.clear()
 
 
@@ -220,11 +204,10 @@ def _perspective(rv3d) -> np.ndarray:
 def _project(coords, pm, width, height):
     """Project *coords* (N, 3) to region pixels with perspective matrix *pm*.
 
-    Returns ``(ok, sx, sy)``: the row indices of the points that project (in
-    front of the viewer and finite, as in location_3d_to_region_2d) and their
-    pixel coordinates.  Only element-wise arithmetic is used, so a point gets
-    bit-identical values whichever rows it is projected with; this is what
-    lets both search backends rank candidates identically.
+    Returns ``(ok, sx, sy)``: row indices of the points that project (in front of the
+    viewer and finite, as in location_3d_to_region_2d) and their pixel coordinates.
+    Only element-wise arithmetic is used, so a point gets bit-identical values whichever
+    rows it is projected with.  This keeps the two backends' rankings identical.
     """
     x, y, z = coords[:, 0], coords[:, 1], coords[:, 2]
     with np.errstate(invalid="ignore", over="ignore"):
@@ -251,7 +234,7 @@ def _distances(coords, co) -> np.ndarray:
 def _screen_index(build, region, rv3d, cell_px):
     """Project every point for this view and bin it into screen cells.
 
-    Cached on *build* until the view, region size, or cell size changes.
+    Cached on *build* until the view, region size or cell size changes.
     """
     pm = _perspective(rv3d)
     key = (pm.tobytes(), int(region.width), int(region.height), float(cell_px))
@@ -286,8 +269,8 @@ def _cell_key(cx, cy):
 def _rank(screen_dist, tie_break, last=None):
     """Indices ordering candidates best first (see SnapCandidate).
 
-    *last* (e.g. point indices) decides what is still tied, so the order
-    does not depend on the order the candidates were gathered in.
+    *last* (e.g. point indices) breaks the remaining ties, so the result does not depend
+    on the order the candidates were gathered in.
     """
     keys = (tie_break, np.floor(screen_dist / SCREEN_TIE_PX))
     return np.lexsort(keys if last is None else (last,) + keys)
@@ -339,7 +322,7 @@ def _kdtree_index(build):
         "tree": tree,
         "finite": finite,
         "extent": float(np.abs(pts).max()) if len(finite) else 0.0,
-        # bounding box, rows min / max
+        # bounding box: row 0 min, row 1 max
         "box": np.array([pts.min(axis=0), pts.max(axis=0)]) if len(finite) else np.zeros((2, 3)),
     }
     build._cache["kdtree"] = cached
@@ -347,15 +330,14 @@ def _kdtree_index(build):
 
 
 def _sight_cone(pm, width, height, mouse_xy, thr):
-    """The points that project within *thr* px of *mouse_xy*, as a cone.
+    """Describe the points that project within *thr* px of *mouse_xy* as a cone.
 
-    Returns ``(depth_row, c0, d, spread0, spread1)``, or ``None`` when no point
-    can project.  The depth of a point p is ``s = depth_row . (p, 1)`` (clip w
-    in perspective, clip z in orthographic views).  Among the points at depth
-    s, those projecting inside the disk lie within ``spread0 + spread1 * s``
-    of ``c0 + d * s``: at a fixed depth the screen-to-world mapping is affine,
-    so the disk maps to an ellipse whose semi-axes bound that distance.
-    Raises LinAlgError for a degenerate matrix.
+    Returns ``(depth_row, c0, d, spread0, spread1)``, or ``None`` when no point can
+    project.  A point p has depth ``s = depth_row . (p, 1)`` (clip w in perspective, clip
+    z in orthographic views).  At depth s, the points projecting inside the disk lie
+    within ``spread0 + spread1 * s`` of ``c0 + d * s``: at a fixed depth the
+    screen-to-world map is affine, so the disk maps to an ellipse whose semi-axes bound
+    that distance.  Raises LinAlgError for a degenerate matrix.
     """
     xn = 2.0 * float(mouse_xy[0]) / width - 1.0
     yn = 2.0 * float(mouse_xy[1]) / height - 1.0
@@ -374,7 +356,7 @@ def _sight_cone(pm, width, height, mouse_xy, thr):
         spread0 = 0.0
         spread1 = math.hypot(np.linalg.norm(qi[:, 0]) * tx, np.linalg.norm(qi[:, 1]) * ty)
         return pm[3], c0, d, spread0, spread1
-    w = pm[3, 3]                       # orthographic: w is the same everywhere
+    w = pm[3, 3]                       # orthographic: w is constant
     if not w > 0.0:
         return None
     qi = np.linalg.inv(pm[rows, :3])
@@ -387,9 +369,9 @@ def _sight_cone(pm, width, height, mouse_xy, thr):
 def _depth_bounds(lo, hi, d_len, spread0, spread1):
     """Split the depth range [lo, hi] so each piece's covering sphere stays small.
 
-    A piece is about as long as the cone is wide there, so the spheres hold a
-    few times the points of the cone itself; at most ``_KD_MAX_SPHERES``
-    pieces (the one nearest to the apex absorbs the rest).
+    Each piece is about as long as the cone is wide there, so the spheres hold a few times
+    the points of the cone itself.  At most ``_KD_MAX_SPHERES`` pieces; the one nearest
+    the apex absorbs the rest.
     """
     if spread1 > 0.0:                  # perspective: the cone widens with depth
         growth = math.log1p(2.0 * spread1 / d_len)
@@ -409,12 +391,11 @@ def _depth_bounds(lo, hi, d_len, spread0, spread1):
 def _kdtree_range(build, current_co, query_radius, region, rv3d, mouse_xy, thr):
     """Indices of the points that may be candidates (a superset).
 
-    A candidate projects within *thr* px of *mouse_xy* and lies within
-    *query_radius* of *current_co*: it is inside the cone of sight through
-    the snap disk (_sight_cone), at a depth the search ball and the points'
-    bounding box allow.  That part of the cone is covered by a chain of
-    spheres, each searched with the KD-tree.  The radii are widened for the
-    tree's float32 coordinates; the caller applies the exact tests.
+    A candidate projects within *thr* px of *mouse_xy* and lies within *query_radius* of
+    *current_co*, so it is inside the cone of sight through the snap disk (_sight_cone),
+    at a depth allowed by the search ball and the points' bounding box.  That part of the
+    cone is covered by a chain of spheres, each searched with the KD-tree.  The radii are
+    widened for the tree's float32 coordinates; the caller applies the exact tests.
     """
     index = _kdtree_index(build)
     finite = index["finite"]
@@ -438,7 +419,7 @@ def _kdtree_range(build, current_co, query_radius, region, rv3d, mouse_xy, thr):
             and math.isfinite(spread0 + spread1)):
         return finite
 
-    # Depth range: the bounding box of the points, the ball, in front (w > 0).
+    # Depth range: within the points' bounding box and the search ball, and in front (w > 0).
     corners = np.array([[x, y, z] for x in index["box"][:, 0]
                         for y in index["box"][:, 1] for z in index["box"][:, 2]])
     box_depth = corners @ depth_row[:3] + depth_row[3]
@@ -507,14 +488,12 @@ def find_candidates(
 ) -> List[SnapCandidate]:
     """Return the snap candidates around *current_co*, best first.
 
-    A candidate is a point within *snap_distance_px* of *mouse_xy* on screen
-    (the projection of *current_co*), in front of the viewer, within
-    *query_radius* world units of *current_co* (``None`` = any distance), and
-    not in ``build_result.exclude_indices``.  All such points are ranked; the
-    best *max_results* are returned.
+    A candidate is a point within *snap_distance_px* of *mouse_xy* on screen (the
+    projection of *current_co*), in front of the viewer, within *query_radius* world units
+    of *current_co* (``None`` = any distance), and not in ``build_result.exclude_indices``.
+    All such points are ranked and the best *max_results* returned.
 
-    *backend* overrides ``build_result.backend``; the result is the same
-    either way, only the work done to find it differs.
+    *backend* overrides ``build_result.backend``; only the work differs, not the result.
     """
     if build_result is None or build_result.point_count == 0:
         return []
@@ -598,15 +577,13 @@ def find_axis_candidates(
 ) -> List[SnapCandidate]:
     """Find axis-alignment candidates, best first.
 
-    A candidate keeps *current_co* and replaces one axis with a coordinate
-    value of a snap point.  It is accepted when its projection lies within
-    *snap_distance_px* of *mouse_xy* (the projection of *current_co*).  The
-    projection of the line through *current_co* along an axis moves
-    monotonically away from *mouse_xy* in each direction until it reaches the
-    vanishing point, so the walk outwards over distinct values can stop at the
-    first value beyond the threshold or behind the viewer.  ``reference_co``
-    is the snap point with that value nearest to *current_co* (drawn as the
-    dashed line).  Axes nearly parallel to the view direction are skipped.
+    A candidate is *current_co* with one axis set to a snap point's coordinate, accepted
+    when it projects within *snap_distance_px* of *mouse_xy* (the projection of
+    *current_co*).  Along an axis the projection moves monotonically away from *mouse_xy*
+    in each direction until the vanishing point, so the outward walk over distinct values
+    stops at the first value beyond the threshold or behind the viewer.  ``reference_co``
+    is the snap point with that value nearest to *current_co* (drawn as the dashed line).
+    Axes nearly parallel to the view direction are skipped.
     """
     if build_result is None or build_result.point_count == 0 or not axis_flags:
         return []

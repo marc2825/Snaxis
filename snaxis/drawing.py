@@ -1,19 +1,16 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Viewport overlay during a move.
+"""Viewport overlay drawn during a move.
 
 3D (POST_VIEW): guide lines and the constraint axis.
-2D (POST_PIXEL): the snap point marker, its label, the moving point's label,
-the snap distance ring and, in the viewport the move runs in, the mode lines
-in the lower left corner.
+2D (POST_PIXEL): snap point marker and label, moving point label, snap distance
+ring and, in the move's own viewport, the mode lines in the lower left corner.
 
-What tells the snap state apart is not colour alone: the marker is hollow
-while the point is pulled or only guided and filled once it is snapped, and
-the label next to it starts with the state.  The marker's shape tells what
-the snap point is: a circle for a vertex, a square for a bounding box point,
-a diamond for an aligned coordinate.  Sizes follow the interface scale, the
-label colours follow the theme (tooltip colours).
+The snap state is not shown by colour alone: the marker is hollow while pulled
+or guided and filled once snapped, and the label starts with the state. Marker
+shape: circle = vertex, square = bounding box point, diamond = aligned
+coordinate. Sizes follow the interface scale, label colours the theme's tooltip.
 """
 
 import math
@@ -27,11 +24,10 @@ from mathutils import Vector
 
 from .utils import STATE_PROJECTED, STATE_PULLING, STATE_SNAPPED
 
-# Exact snaps (on the snap point, or as close as constraints allow) use the
-# snap colour; only Snapped fills the marker.
+# Drawn in the snap colour: on the snap point, or as close as constraints allow.
 _EXACT_STATES = (STATE_SNAPPED, STATE_PROJECTED)
 
-# Half-length of the "infinite-looking" constraint guide lines.
+# Half-length (world units) of the constraint axis lines, so they look infinite.
 _CONSTRAINT_HALF_LEN = 50.0
 _AXIS_VECTORS = {
     "X": Vector((1.0, 0.0, 0.0)),
@@ -43,7 +39,7 @@ _AXIS_FALLBACK = {
     "Y": (0.55, 0.86, 0.0),
     "Z": (0.16, 0.56, 1.0),
 }
-# Cap on dash segments per dashed line (long lines get longer dashes).
+# Max dashes per dashed line; longer lines get longer dashes.
 _MAX_DASHES = 200
 _FONT_ID = 0
 
@@ -90,7 +86,7 @@ def _with_alpha(color, alpha):
 # ------------------------------------------------------------------
 
 def _dashed_line_points(start, end, dash=0.06, gap=0.04):
-    """Generate vertex pairs for drawing a dashed line as LINES segments."""
+    """Vertex pairs of a dashed line for LINES drawing; *dash* and *gap* in world units."""
     d = end - start
     length = d.length
     if length < 1e-6:
@@ -211,7 +207,7 @@ def _draw_cross(center, size, color, width):
 
 
 def _draw_dashed_ring(center, radius, color, halo, width):
-    """Dashes about 6 px long, light on a dark halo so they read on any surface."""
+    """Dashed circle (~6 px dashes), light on a dark halo to read on any surface."""
     segments = max(16, min(160, int(2.0 * math.pi * radius / 6.0)))
     if segments % 2:
         segments += 1
@@ -248,7 +244,7 @@ def _label_size(runs, scale):
 
 
 def _draw_label(x, y, runs, colors, scale):
-    """Draw *runs* on a rounded box whose lower left corner is (x, y)."""
+    """Draw *runs* on a rounded box with its lower left corner at (x, y); return (w, h)."""
     if not runs:
         return 0.0, 0.0
     w, h, size, widths, space, pad_x, pad_y = _label_size(runs, scale)
@@ -273,10 +269,11 @@ def _draw_label(x, y, runs, colors, scale):
 
 
 def _overlap_insets(area, region):
-    """Pixels of *region* covered by overlapping regions at its left, bottom and
-    right: the toolbar and the sidebar with Region Overlap on, and the Adjust
-    Last Operation panel in the bottom-left corner (left over from the last
-    move while the next one runs)."""
+    """Pixels of *region* covered by other regions at its left, bottom and right.
+
+    These are the toolbar and sidebar (Region Overlap on) and the Adjust Last
+    Operation panel at the bottom left, still shown from the previous move.
+    """
     left = bottom = right = 0.0
     if area is None or region is None:
         return left, bottom, right
@@ -328,7 +325,7 @@ def draw_3d(op, _context):
             return
         _draw_3d(op)
     except ReferenceError:
-        # Operator already freed (e.g. aborted without cleanup): draw nothing.
+        # Operator already freed (e.g. aborted without cleanup).
         return
 
 
@@ -340,20 +337,19 @@ def _draw_3d(op):
     lines = []
     dashes = []
     free = op.free_world
-    # Where the moving point is (Location Lock and object constraints applied)
+    # Actual moving point, after Location Lock and object constraints
     applied = getattr(op, "pivot_world", None) or op.applied_world
     cand = _visible_candidate(op, bpy.context)
 
     if cand:
         if cand.type.startswith("ALIGN_"):
-            # Align Only: solid line from the moving point to the aligned
-            # position, dashed line on to the vertex it lines up with
+            # Align Only: solid to the aligned position, dashed on to the reference vertex
             if applied:
                 lines.extend([applied, cand.location])
             dashes.extend(_dashed_line_points(cand.location, cand.reference_co))
         else:
-            # Where the mouse would put it -> where it is -> the snap point
-            # (dashed when constraints keep it off the snap point)
+            # Mouse position -> actual position -> snap point; the last part is
+            # dashed when constraints keep the point off the snap point
             if free and applied and (free - applied).length > 1e-9:
                 lines.extend([free, applied])
             if applied and (applied - cand.location).length > 1e-9:
@@ -369,7 +365,7 @@ def _draw_3d(op):
     try:
         gpu.state.blend_set("ALPHA")
         gpu.state.depth_test_set("NONE")
-        # Constraint axis lines (subtle, behind other overlays)
+        # Constraint axis lines first: faint, under the other lines
         for axis, coords in _constraint_guides(op.constraint_mode, applied):
             _draw_lines(coords, _with_alpha(colors["axis"][axis], 0.55), 1.5 * scale)
 
@@ -439,7 +435,7 @@ def _draw_2d(op):
                              colors["bg"], scale)
                 w, _h, *_rest = _label_size(op.candidate_runs, scale)
                 x = cand_px.x + 12.0 * scale
-                # Keep it out from under the sidebar: put it on the left
+                # Flip the label to the left if the sidebar would cover it
                 _left, _bottom, right = _overlap_insets(context.area, region)
                 if x + w > region.width - right - 8.0 * scale:
                     x = cand_px.x - 12.0 * scale - w
