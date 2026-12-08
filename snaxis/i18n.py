@@ -3,15 +3,8 @@
 
 """Japanese translation of the add-on's interface.
 
-Blender translates labels, property names, tooltips and enum items with the
-messages registered here. Text the add-on builds itself (viewport labels,
-format strings) goes through ``iface`` / ``tip`` / ``rpt``.
-
-Words Blender already translates (BLENDER_WORDS) are left out on purpose:
-registered messages apply to all of Blender, so registering a common word
-would change Blender's own interface too. A word only newer versions
-translate is registered with the same translation, which changes nothing
-where Blender has it. tests/headless_test_runner.py checks both rules.
+Text built in code goes through iface / tip / rpt.  Registered messages apply to
+all of Blender, so words Blender already translates (BLENDER_WORDS) are left out.
 """
 
 import bpy
@@ -66,7 +59,7 @@ MESSAGES = {
         "指定したコレクションと、その子コレクションにある表示中のメッシュにスナップします",
     "Collection to snap to, including its child collections":
         "スナップ先にするコレクション（子コレクションを含む）",
-    # Short enough for the sidebar's label column at its default width
+    # Short, for the sidebar's label column
     "Align Only": "座標合わせ",
     "Line up the X coordinate with nearby vertices instead of snapping onto them. "
     "Press A while moving to switch":

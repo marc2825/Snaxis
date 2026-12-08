@@ -134,8 +134,11 @@ _SCENE_PROPS = (
 
 
 def _align_description(axis):
-    return (f"Line up the {axis} coordinate with nearby vertices instead of snapping onto "
-            f"them. Press A while moving to switch")
+    return (
+        f"Line up the {axis} coordinate with nearby vertices "
+        "instead of snapping onto them. "
+        "Press A while moving to switch"
+    )
 
 
 def register():

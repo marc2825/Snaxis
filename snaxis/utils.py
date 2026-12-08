@@ -5,39 +5,36 @@ import numpy as np
 from mathutils import Matrix, Vector
 from bpy_extras.view3d_utils import location_3d_to_region_2d, region_2d_to_location_3d
 
-# Defaults for when the add-on preferences are unavailable.
+# Defaults when the preferences are unavailable.
 DEFAULT_SNAP_DISTANCE_PX = 30
 DEFAULT_VERTEX_BUDGET = 50_000
 MAX_VERTEX_BUDGET = 500_000
 
-# Snap Distance range (px at interface scale 1) and the factor PageUp / PageDown
-# or Alt+Wheel scale it by during a move.
+# Snap Distance range (px at interface scale 1) and the factor per key / wheel step.
 SNAP_DISTANCE_MIN_PX = 1
 SNAP_DISTANCE_MAX_PX = 1000
 SNAP_DISTANCE_STEP = 1.25
 
-# Candidate search methods (Advanced Settings); both find the same candidates
-# (see detector.py).
+# Snap Search methods; both find the same candidates.
 SEARCH_GRID = "GRID"
 SEARCH_KDTREE = "KDTREE"
 SEARCH_BACKENDS = (SEARCH_GRID, SEARCH_KDTREE)
 DEFAULT_SEARCH_BACKEND = SEARCH_GRID
 
-# Snap behavior preference: what happens when a snap point is within reach.
+# Snap Behavior preference.
 SNAP_EXACT = "EXACT"   # jump onto it; Ctrl held = no snapping
-SNAP_PULL = "PULL"     # pull towards it (the behavior up to 1.3); Ctrl held = exact
+SNAP_PULL = "PULL"     # pull towards it; Ctrl held = exact
 DEFAULT_SNAP_BEHAVIOR = SNAP_EXACT
 
-# Current snap state of the move, for drawing and labels.
-STATE_NONE = "NONE"        # snapping on, no snap point within reach
-STATE_FREE = "FREE"        # snapping switched off by holding Ctrl
+# Snap state during a move (for drawing and labels).
+STATE_NONE = "NONE"        # no snap point in reach
+STATE_FREE = "FREE"        # Ctrl held: snapping off
 STATE_PULLING = "PULLING"  # pulled towards a snap point (Gradual Pull)
 STATE_SNAPPED = "SNAPPED"  # exactly on a snap point
-# Snap Exactly, but an axis / plane constraint, Location Lock or object constraint
-# keeps the point off the snap point, so it sits as close as it can (the projection).
+# A constraint or lock keeps the point off the snap point; it sits as close as it can.
 STATE_PROJECTED = "PROJECTED"
 
-# Snap To scene setting. The identifiers are stored in .blend files: do not rename.
+# Snap To (scene setting). The identifiers are saved in .blend files: do not rename.
 SCOPE_ITEMS = [
     ("SELF", "Same Mesh",
      "Snap to other vertices of the meshes being edited (Edit Mode)"),
@@ -85,12 +82,12 @@ def pixel_world_size(region, rv3d, world_co) -> "float | None":
 
 
 def world_to_local_matrix(local_to_world: Matrix) -> Matrix:
-    """Map a world delta to a local delta, dropping collapsed directions."""
+    """Map a world delta to a local delta, ignoring collapsed (zero-scale) axes."""
     linear = np.asarray(local_to_world, dtype=np.float64)
     scales = np.linalg.norm(linear, axis=0)
     scales[scales == 0.0] = 1.0
-    # Divide out the scales so the rank test sees directions only. rcond is float32
-    # eps because composed Blender matrices carry float32 rounding noise.
+    # Unit columns, so the rank test sees directions only; rcond = float32 eps
+    # because Blender matrices carry float32 rounding.
     inverse = np.linalg.pinv(linear / scales, rcond=np.finfo(np.float32).eps)
     return Matrix(inverse / scales[:, None])
 
@@ -135,8 +132,7 @@ def _child_of_translation(obj, constraint) -> "Matrix | None":
     for i, enabled in enumerate(use_location):
         if not enabled:
             transform[i] = identity[i]
-    # Influence blends the original and constrained positions linearly; at partial
-    # Influence the evaluated orientation alone does not capture that.
+    # Partial Influence blends linearly between unconstrained and constrained.
     influence = constraint.influence
     return (1.0 - influence) * identity + influence * transform
 
@@ -144,7 +140,7 @@ def _child_of_translation(obj, constraint) -> "Matrix | None":
 def world_to_location_matrix(obj) -> Matrix:
     """Map a world delta to a delta of ``obj.location`` in its parent space."""
     if obj.parent is not None and obj.parent_type != "OBJECT":
-        # Bone and vertex parenting already contribute to the evaluated matrix.
+        # Bone / vertex parent: use the evaluated matrix.
         return obj.matrix_basis.to_3x3() @ world_to_local_matrix(obj.matrix_world.to_3x3())
 
     constraints = [constraint for constraint in obj.constraints
@@ -157,7 +153,7 @@ def world_to_location_matrix(obj) -> Matrix:
     for constraint in constraints:
         transform = _child_of_translation(obj, constraint)
         if transform is None:
-            # Other spaces and vertex-group targets: use the evaluated basis, like Blender.
+            # Other spaces or vertex-group targets: use the evaluated matrix.
             return obj.matrix_basis.to_3x3() @ world_to_local_matrix(obj.matrix_world.to_3x3())
         local_to_world = transform @ local_to_world
     return world_to_local_matrix(local_to_world)
@@ -190,7 +186,7 @@ def clamp01(value: float) -> float:
 
 
 # ----------------------------------------------------------------------
-# Move decisions, free of bpy state so they can be tested
+# Move logic without bpy state (testable)
 # ----------------------------------------------------------------------
 
 _ALIGN_CYCLE = ((), ("X",), ("Y",), ("Z",))
@@ -205,10 +201,10 @@ def next_align_axes(axes) -> tuple:
 
 
 def scope_available(scope, is_edit, has_collection, has_other_selected) -> bool:
-    """Whether Snap To *scope* can have anything to snap to during this move.
+    """Whether Snap To *scope* can have targets in this move.
 
-    Same Mesh is Edit Mode only: whole objects never snap to themselves. In
-    Object Mode, Selected Objects needs a selected mesh that is not moving.
+    Same Mesh: Edit Mode only.  Selected Objects in Object Mode: needs a selected
+    mesh that does not move.
     """
     if scope == "SELF":
         return is_edit
@@ -230,9 +226,9 @@ def next_scope(current, is_edit, has_collection, has_other_selected) -> str:
 
 
 def snap_rule(behavior, ctrl_held) -> tuple:
-    """``(search, exact)``: look for a snap point at all, and land on it exactly.
+    """``(search, exact)``: whether to snap at all, and whether to land exactly.
 
-    Ctrl held turns Snap Exactly off and makes Gradual Pull snap exactly.
+    Ctrl turns Snap Exactly off and makes Gradual Pull exact.
     """
     if behavior == SNAP_PULL:
         return True, bool(ctrl_held)
@@ -240,9 +236,9 @@ def snap_rule(behavior, ctrl_held) -> tuple:
 
 
 def step_snap_distance(px, steps) -> int:
-    """Snap Distance after *steps* presses: up (+) or down (-) by SNAP_DISTANCE_STEP.
+    """Snap Distance after *steps* (+ up, - down) steps of SNAP_DISTANCE_STEP.
 
-    Each step changes it by at least 1 px; the result stays in the preference's range.
+    Each step changes it by at least 1 px; the result stays in range.
     """
     value = int(px)
     for _ in range(abs(int(steps))):
@@ -254,19 +250,15 @@ def step_snap_distance(px, steps) -> int:
 
 
 def snap_distance_on_screen(px, ui_scale) -> float:
-    """Snap Distance in screen pixels: the setting times the interface scale.
-
-    The setting is px at interface scale 1; scaling keeps it in proportion to the text.
-    """
+    """Snap Distance in screen px: the setting times the interface scale."""
     return float(px) * (ui_scale if ui_scale and ui_scale > 0.0 else 1.0)
 
 
 def snap_distance_steps(event_type, value, alt=False, ctrl=False, shift=False,
                         oskey=False) -> int:
-    """Steps an event changes Snap Distance by during a move (0: none).
+    """Snap Distance steps for an event during a move (0 = none).
 
-    PageUp / PageDown (as for proportional size in Blender's move), or the wheel
-    with only Alt held, so the plain wheel still zooms the view.
+    PageUp / PageDown, or Alt+Wheel (the plain wheel still zooms).
     """
     if value != "PRESS":
         return 0

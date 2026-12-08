@@ -11,15 +11,15 @@ from mathutils import Vector
 from .utils import apply_constraint, world_to_local_matrix, world_to_location_matrix
 
 
-# More selected vertices than this raise EditMoveTooLarge.
+# Max selected vertices in one Edit Mode move (more raises EditMoveTooLarge).
 _MAX_EDIT_MOVE_VERTICES = 500_000
-# Most faces + vertices whose normals are updated locally (also at most 1/8 of the
-# mesh); past that the whole mesh's normals are updated.
+# Max faces + vertices for a local normal update (also <= 1/8 of the mesh);
+# beyond that the whole mesh is updated.
 _MAX_LOCAL_NORMAL_ITEMS = 4096
 
 
 class EditMoveTooLarge(Exception):
-    """The Edit Mode selection exceeds the size of an undo snapshot."""
+    """Too many selected vertices for one Edit Mode move."""
 
 
 class _ObjectMover:
@@ -89,8 +89,7 @@ class _EditMover:
                 for vertex in vertices:
                     vertex.normal_update()
                     if not vertex.normal.length_squared:
-                        # Blender's full update supplies fallback normals for
-                        # loose vertices and degenerate geometry.
+                        # Zero normal (loose vertex, degenerate face): use the full update.
                         break
                 else:
                     return
@@ -146,20 +145,15 @@ def has_moving_ancestor(obj, moving_ptrs) -> bool:
 
 
 def gather_movers(context, scope=None):
-    """Return ``(pivot_world, movers)`` for the current selection.
+    """``(pivot_world, movers)`` for the current selection; no movers if nothing moves.
 
-    Object Mode: the selected editable objects, or the active one if none;
-    children of a moving parent move with it. With Snap To = Selected Objects
-    only the active object moves, as the other selected ones are the targets.
+    Object Mode: the selected editable objects (or the active one), minus children of
+    moving parents.  With Snap To = Selected Objects only the active object moves.
     Pivot: the active object's origin if it moves, else the median origin.
-    *scope* overrides the scene's Snap To (a redo passes the move's own).
-
-    Edit Mode: the selected vertices of all meshes in Edit Mode; the pivot is
-    their median. ``movers`` is empty when nothing would move.
-    pivot_objects() gives the pivot after the movers moved.
+    *scope* overrides the scene's Snap To (used by redo).
+    Edit Mode: the selected vertices of all edited meshes; pivot = their median.
     """
-    # matrix_world can be stale (after undo, or a script changing transforms);
-    # the parent-space conversion relies on it.
+    # matrix_world can be stale (after undo or script changes).
     context.view_layer.update()
     active = context.active_object
 
@@ -215,11 +209,7 @@ def gather_movers(context, scope=None):
 
 
 def pivot_objects(context, movers) -> list:
-    """Objects whose evaluated origins give the pivot in Object Mode, else [].
-
-    The active object if it moves (itself or via a moving parent), else all
-    movers (median origin), as in gather_movers().
-    """
+    """Objects whose origins give the pivot in Object Mode (else []), as in gather_movers()."""
     if context.mode == "EDIT_MESH" or not movers:
         return []
     active = context.active_object
@@ -241,10 +231,9 @@ def restore_movers(movers, attempted=None):
 
 
 def constrained_drag(start, end, pivot, rv3d, mode):
-    """World delta along an axis or plane, from the mouse rays at *start* and *end*.
+    """World delta along the constraint axis / plane, from mouse points *start* to *end*.
 
-    Subtracting the solution at *start* keeps the grab offset. Divisors are
-    clamped at a sine of 0.2 so a nearly edge-on view cannot turn a few pixels
+    Divisors are clamped (sine 0.2) so a near edge-on view cannot turn a few pixels
     into a huge move.
     """
     if mode is None:

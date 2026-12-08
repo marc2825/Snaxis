@@ -3,9 +3,7 @@
 
 """Text shown during a move: viewport labels, mode lines and the status bar.
 
-A label is a list of ``(text, role)`` runs; drawing.py maps roles to colours:
-``"text"``, ``"muted"``, ``"accent"`` (snap colour), ``"warning"``, and ``GAP``
-(extra space between groups).
+A label is a list of ``(text, role)`` runs; drawing.py colours them by role.
 """
 
 import bpy
@@ -36,8 +34,7 @@ def _number(value: float) -> str:
 
 
 def format_length(value: float, scene) -> str:
-    """A length in the scene's units, as Blender's header shows it: the chosen
-    Length unit, or the fitting one when Length is Adaptive."""
+    """A length in the scene's units, as in Blender's header."""
     units = getattr(scene, "unit_settings", None)
     if units is None or units.system == "NONE":
         return f"{value:.3f}"
@@ -63,11 +60,7 @@ def target_text(cand) -> str:
 
 
 def candidate_runs(cand, state, distance_text=None) -> list:
-    """Label next to the snap point: state, target and distance.
-
-    Projected: Snap Exactly, but a constraint or Location Lock keeps the
-    moving point off the snap point; the distance says how far off.
-    """
+    """Label at the snap point: state, target and (if not on it) distance."""
     runs = []
     if state == STATE_SNAPPED:
         runs.append((iface("Snapped"), "accent"))
@@ -112,10 +105,9 @@ def empty_reason(scope, is_edit, has_collection) -> str:
 
 def mode_lines(scope, align_axes, align_blocked, constraint, empty, limit_exceeded,
                snap_distance=None, *, large_mesh_limit=False) -> list:
-    """Lines in the viewport corner: the settings S and A switch, plus notes.
+    """Lines in the viewport corner: Snap To, Align Only, and notes.
 
-    *empty*: empty_reason() when there is nothing to snap to.
-    *snap_distance*: px, shown once PageUp / PageDown or Alt+Wheel changed it.
+    *empty*: from empty_reason().  *snap_distance*: px, shown once changed.
     """
     first = [
         (iface("Snap To"), "muted"), (scope_name(scope), "text"), GAP,
@@ -140,11 +132,7 @@ def mode_lines(scope, align_axes, align_blocked, constraint, empty, limit_exceed
 
 
 def status_items(behavior) -> list:
-    """Status bar during a move: ``[(icons, label), ...]``.
-
-    The status bar translates the labels; Confirm, Cancel, Axis, Plane and
-    Snap To are Blender's own words.
-    """
+    """Status bar items ``[(icons, label), ...]``; the status bar translates the labels."""
     ctrl = "Snap Exactly" if behavior == SNAP_PULL else "Move Freely"
     return [
         (("MOUSE_LMB",), "Confirm"),
@@ -179,7 +167,7 @@ def status_text(behavior) -> str:
 
 
 def limit_detail(simplified: int, skipped: int) -> str:
-    """Second line of the sidebar's limit warning (kept short for the narrow sidebar)."""
+    """Second line of the sidebar's limit warning (short for the narrow sidebar)."""
     if skipped:
         return iface("{simplified} simplified, {skipped} left out").format(
             simplified=simplified, skipped=skipped)

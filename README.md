@@ -12,7 +12,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/README-%E2%9C%93%20English-2ea44f?style=for-the-badge&amp;labelColor=1a7f37" alt="README in English (this page)"></a>
 </p>
 
-**Snaxis (formerly Smart Clipping) is a Blender add-on that provides smart guides for intuitive vertex snapping and per-axis alignment.** Inspired by [Smart Guides](https://support.microsoft.com/en-us/office/guides-for-arranging-things-on-a-slide-33854dfa-e0d1-43ff-8971-667b19512de3) in PowerPoint, it shows guide lines to nearby vertices as you move, letting you snap to them or align individual coordinates.
+**Snaxis (formerly Smart Clipping) is a Blender add-on that provides smart guides for intuitive vertex snapping and per-axis alignment.** Inspired by [Smart Guides](https://support.microsoft.com/en-us/office/guides-for-arranging-things-on-a-slide-33854dfa-e0d1-43ff-8971-667b19512de3) in PowerPoint, it shows dynamic guide lines to nearby vertices while moving, making it easy to snap or align along individual axes.
 
 ![In Edit Mode a vertex is moved and snapped onto a vertex of another object, then slid along the X axis, lining its X coordinate up with nearby vertices and with vertices of its own mesh (top: perspective view, bottom: front view)](assets/teaser.gif)
 

@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "snaxis"
 version = "3.0.2"
 name = "Snaxis"
-tagline = "Smart guides that snap moves to nearby vertices"
+tagline = "Smart guides for vertex snapping and per-axis alignment"
 maintainer = "marc2825"
 type = "add-on"
 

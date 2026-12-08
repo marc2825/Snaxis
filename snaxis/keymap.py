@@ -1,16 +1,11 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The add-on's own keymap item: Move with Guides on Shift+F in the 3D View.
+"""The add-on's keymap item: Move with Guides on Shift+F in the 3D View.
 
-The item is added to the add-on keyconfig's "3D View" keymap on register and
-removed on unregister; no other keymap item is touched. Shift+F is free in
-Blender's Object Mode, Edit Mode and 3D View keymaps. Users change or turn off
-the key in the add-on preferences or Preferences > Keymap, and Blender saves
-the change.
-
-"Enable Snaxis" (per scene) leaves the keymap alone: the operator's poll()
-checks the scene, and when it fails the key goes on to whatever else uses it.
+Only this item is added (register) and removed (unregister).  Users change it in
+the add-on preferences or Preferences > Keymap.  "Enable Snaxis" is checked by the
+operator's poll(), not here.
 """
 
 import bpy
@@ -20,7 +15,7 @@ KEYMAP_NAME = "3D View"
 KEYMAP_SPACE = "VIEW_3D"
 DEFAULT_KEY = {"type": "F", "value": "PRESS", "shift": True}
 
-_addon_keymaps: list = []              # [(km, kmi), ...] registered by this add-on
+_addon_keymaps: list = []              # [(km, kmi)] added by this add-on
 
 
 def register_keymaps():

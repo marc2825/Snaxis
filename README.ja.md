@@ -12,7 +12,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-1f6feb?style=for-the-badge&amp;labelColor=0d419d" alt="README in English"></a>
 </p>
 
-**Snaxis（旧称 Smart Clipping）は、移動中に周囲の頂点へガイド線を表示し、直感的にスナップできる Blender アドオンです。** PowerPoint の[スマートガイド](https://support.microsoft.com/en-us/office/guides-for-arranging-things-on-a-slide-33854dfa-e0d1-43ff-8971-667b19512de3)のような操作感で、オブジェクトや頂点の位置を他の形状の頂点と素早く揃えられます。
+**Snaxis（旧称 Smart Clipping）は、移動中に周囲の頂点へガイド線を表示し、直感的なスナップや軸ごとの整列ができる Blender アドオンです。** PowerPoint の[スマートガイド](https://support.microsoft.com/en-us/office/guides-for-arranging-things-on-a-slide-33854dfa-e0d1-43ff-8971-667b19512de3)のような操作感で、オブジェクトや頂点の位置を他の形状の頂点に合わせたり、各軸の座標を素早く揃えたりできます。
 
 ![編集モードで頂点を移動し、別のオブジェクトの頂点にスナップした後、X 軸に沿って周囲や同一メッシュ内の頂点と X 座標を揃えていく様子（上：透視投影、下：正面図）](assets/teaser.gif)
 

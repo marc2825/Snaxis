@@ -1,16 +1,10 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Viewport overlay drawn during a move.
+"""Viewport overlay during a move: guide lines (3D), markers and labels (2D).
 
-3D (POST_VIEW): guide lines and the constraint axis.
-2D (POST_PIXEL): snap point marker and label, moving point label, snap distance
-ring and, in the move's own viewport, the mode lines in the lower left corner.
-
-The snap state is not shown by colour alone: the marker is hollow while pulled
-or guided and filled once snapped, and the label starts with the state. Marker
-shape: circle = vertex, square = bounding box point, diamond = aligned
-coordinate. Sizes follow the interface scale, label colours the theme's tooltip.
+The state is not shown by colour alone: the marker is hollow until snapped.
+Shape: circle = vertex, square = bounding box, diamond = aligned coordinate.
 """
 
 import math
@@ -24,10 +18,10 @@ from mathutils import Vector
 
 from .utils import STATE_PROJECTED, STATE_PULLING, STATE_SNAPPED
 
-# Drawn in the snap colour: on the snap point, or as close as constraints allow.
+# States drawn in the snap colour.
 _EXACT_STATES = (STATE_SNAPPED, STATE_PROJECTED)
 
-# Half-length (world units) of the constraint axis lines, so they look infinite.
+# Half-length of the constraint axis lines (world units).
 _CONSTRAINT_HALF_LEN = 50.0
 _AXIS_VECTORS = {
     "X": Vector((1.0, 0.0, 0.0)),
@@ -107,7 +101,7 @@ def _dashed_line_points(start, end, dash=0.06, gap=0.04):
 
 
 def _constraint_guides(constraint, origin):
-    """Return [(axis, [p0, p1]), ...] guide lines for an axis / plane constraint."""
+    """``[(axis, [p0, p1]), ...]``: lines for an axis / plane constraint."""
     if not constraint or origin is None:
         return []
     guides = []
@@ -157,8 +151,7 @@ def _as_3d(coords):
 def _draw_lines(coords, color, width):
     if not coords:
         return
-    # POLYLINE_* honours lineWidth on every GPU backend; gpu.state.line_width_set
-    # is ignored for widths > 1 on Metal / Vulkan.
+    # POLYLINE shader: gpu.state.line_width_set is ignored above 1 on Metal / Vulkan.
     shader = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
     batch = batch_for_shader(shader, "LINES", {"pos": _as_3d(coords)})
     shader.bind()
@@ -207,7 +200,7 @@ def _draw_cross(center, size, color, width):
 
 
 def _draw_dashed_ring(center, radius, color, halo, width):
-    """Dashed circle (~6 px dashes), light on a dark halo to read on any surface."""
+    """Dashed circle (~6 px dashes) on a dark halo."""
     segments = max(16, min(160, int(2.0 * math.pi * radius / 6.0)))
     if segments % 2:
         segments += 1
@@ -269,11 +262,8 @@ def _draw_label(x, y, runs, colors, scale):
 
 
 def _overlap_insets(area, region):
-    """Pixels of *region* covered by other regions at its left, bottom and right.
-
-    These are the toolbar and sidebar (Region Overlap on) and the Adjust Last
-    Operation panel at the bottom left, still shown from the previous move.
-    """
+    """Pixels of *region* covered at the left, bottom and right by other regions
+    (toolbar, sidebar, Adjust Last Operation panel)."""
     left = bottom = right = 0.0
     if area is None or region is None:
         return left, bottom, right
@@ -337,7 +327,7 @@ def _draw_3d(op):
     lines = []
     dashes = []
     free = op.free_world
-    # Actual moving point, after Location Lock and object constraints
+    # Actual moving point (after locks and constraints)
     applied = getattr(op, "pivot_world", None) or op.applied_world
     cand = _visible_candidate(op, bpy.context)
 
@@ -348,8 +338,7 @@ def _draw_3d(op):
                 lines.extend([applied, cand.location])
             dashes.extend(_dashed_line_points(cand.location, cand.reference_co))
         else:
-            # Mouse position -> actual position -> snap point; the last part is
-            # dashed when constraints keep the point off the snap point
+            # Mouse -> actual position -> snap point; the last part dashed when Projected
             if free and applied and (free - applied).length > 1e-9:
                 lines.extend([free, applied])
             if applied and (applied - cand.location).length > 1e-9:
@@ -412,7 +401,7 @@ def _draw_2d(op):
         applied_px = project(getattr(op, "pivot_world", None) or op.applied_world)
         cand = _visible_candidate(op, context)
 
-        # Snap distance: snap points inside this ring are within reach
+        # Snap distance ring
         if op.snapping_on and free_px is not None:
             _draw_dashed_ring(free_px, float(op.threshold_px), _with_alpha(colors["text"], 0.8),
                               _with_alpha(colors["bg"], 0.6), 1.25 * scale)

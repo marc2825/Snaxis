@@ -43,10 +43,7 @@ def get_addon_prefs(context) -> "SNAXIS_AddonPreferences | None":
 
 
 def _section(layout, idname, title):
-    """A collapsible section (Blender 4.1+), or a titled box on 4.0.
-
-    Returns the layout to draw into, or None while the section is closed.
-    """
+    """Collapsible section (Blender 4.1+) or titled box (4.0); None while closed."""
     if hasattr(layout, "panel"):
         header, body = layout.panel(idname)
         header.label(text=title)
@@ -139,8 +136,7 @@ class SNAXIS_AddonPreferences(AddonPreferences):
 
         body = _section(layout, "snaxis_prefs_shortcut", "Shortcut")
         if body:
-            # The item as the user keymap has it: changes here are the same
-            # as in Preferences > Keymap, and Blender saves them.
+            # The user keymap item, edited as in Preferences > Keymap.
             found = keymap.user_item()
             if found is None:
                 body.label(text="The shortcut is not available (no keymap in this session)",
