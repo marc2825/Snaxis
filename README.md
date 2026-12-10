@@ -2,7 +2,7 @@
 <p>
   <img src="assets/logo.svg" alt="Snaxis" height="96" align="middle">
   &nbsp;
-  <a href="https://github.com/marc2825/Snaxis/releases/latest"><img src="https://img.shields.io/badge/version-3.0.2-blue" alt="Version 3.0.2" align="middle"></a>
+  <a href="https://github.com/marc2825/Snaxis/releases/latest"><img src="https://img.shields.io/badge/version-3.0.3-blue" alt="Version 3.0.3" align="middle"></a>
   <a href="https://www.blender.org/"><img src="https://img.shields.io/badge/Blender-4.0%2B-orange?logo=blender&amp;logoColor=white" alt="Blender 4.0+" align="middle"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-green" alt="License: GPL-3.0-or-later" align="middle"></a>
 </p>

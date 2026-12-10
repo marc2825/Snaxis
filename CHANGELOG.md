@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [3.0.3] - 2026-12-10
+
+### Fixed
+
+- Keep movement continuous after orbiting or panning, and restore the correct snap behavior when Blender misses a Ctrl release. (#53)
+- Avoid duplicate snap candidates at screen grid boundaries and handle invalid projection coordinates. (#54)
+- Support middle-button Click Drag navigation when the binding can run without a shortcut conflict. Keep hidden vertices out of the moved selection and moving vertices out of snap targets on shared meshes. (#55)
+- Keep redraw and guide drawing safe when a viewport closes or an alignment guide has zero length. Show the correct object counts in the sidebar. (#55)
+
+### Changed
+
+- Read fewer sample vertices from very large meshes when the remaining snap point budget is small. (#55)
+
 ## [3.0.2] - 2026-12-06
 
 ### Fixed
