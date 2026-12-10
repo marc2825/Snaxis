@@ -334,7 +334,7 @@ def _draw_3d(op):
     if cand:
         if cand.type.startswith("ALIGN_"):
             # Align Only: solid to the aligned position, dashed on to the reference vertex
-            if applied:
+            if applied and (applied - cand.location).length > 1e-9:
                 lines.extend([applied, cand.location])
             dashes.extend(_dashed_line_points(cand.location, cand.reference_co))
         else:

@@ -72,8 +72,9 @@ class SNAXIS_PT_panel(_SidebarPanel, bpy.types.Panel):
                 col.label(text="Snap point limit reached", icon="ERROR")
             else:
                 col.label(text="Large mesh targets limited", icon="INFO")
-            col.label(text=hud.limit_detail(info.simplified, info.skipped), icon="BLANK1",
-                      translate=False)
+            detail = hud.limit_detail(info.simplified, info.skipped)
+            if detail:
+                col.label(text=detail, icon="BLANK1", translate=False)
 
 
 class SNAXIS_PT_limits(_SidebarPanel, bpy.types.Panel):

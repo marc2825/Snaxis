@@ -27,7 +27,7 @@ from unittest.mock import patch
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Vector
 
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -747,6 +747,53 @@ def case_execute_child_of():
         assert (moved - delta).length < 1e-5, (influence, moved)
 
 
+def case_child_of_partial_channels():
+    _clear_scene()
+    target = _add_cube("Constraint Target", (0.3, -0.4, 0.5))
+    child = _add_cube("Constrained Child", (1.0, 2.0, -1.0))
+    constraint = child.constraints.new("CHILD_OF")
+    constraint.target = target
+    bpy.context.view_layer.update()
+    layer = bpy.context.view_layer
+    origin = child.location.copy()
+    directions = tuple(Vector(row) for row in Matrix.Identity(3))
+    channels = ("use_location_y", "use_rotation_x", "use_scale_z")
+    orders = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "QUATERNION", "AXIS_ANGLE")
+    for owner_order, target_order in zip(orders, reversed(orders)):
+        child.rotation_mode, target.rotation_mode = owner_order, target_order
+        target.rotation_euler = (0.4, -0.3, 0.2)
+        target.rotation_quaternion = Euler((0.4, -0.3, 0.2)).to_quaternion()
+        target.rotation_axis_angle = (0.6, 0.0, 1.0, 0.0)
+        for target_sign, inverse_sign in ((-1, 1), (1, -1), (-1, -1)):
+            target.scale = (target_sign * 1.4, 0.7, 1.8)
+            inverse = Euler((-0.2, 0.5, 0.3)).to_matrix() @ Matrix.Diagonal(
+                (0.9, inverse_sign * 1.3, 1.1))
+            inverse[0][1] += 0.15  # shear in the stored inverse
+            constraint.inverse_matrix = inverse.to_4x4()
+            for disabled in ((), *[(c,) for c in channels], channels):
+                for channel in channels:
+                    setattr(constraint, channel, channel not in disabled)
+                for influence in (0.0, 0.5, 1.0):
+                    constraint.influence = influence
+                    # Use symmetric differences of the evaluated world origin.
+                    columns = []
+                    for axis in directions:
+                        child.location = origin + axis * 0.25
+                        layer.update()
+                        plus = child.matrix_world.translation.copy()
+                        child.location = origin - axis * 0.25
+                        layer.update()
+                        columns.append((plus - child.matrix_world.translation) * 2.0)
+                    child.location = origin
+                    layer.update()
+                    jacobian = np.asarray(columns, dtype=np.float64).T
+                    mapping = np.asarray(utils.world_to_location_matrix(child), dtype=np.float64)
+                    # Compare reachable deltas, including any rank-deficient cases.
+                    assert np.allclose(jacobian @ mapping @ jacobian, jacobian, atol=3e-5), (
+                        owner_order, target_order, target_sign, inverse_sign, disabled, influence,
+                        jacobian, mapping)
+
+
 def case_selected_scope_moves_active_only():
     _clear_scene()
     scene = bpy.context.scene
@@ -962,6 +1009,8 @@ def case_shared_mesh_moving_vertices_excluded():
         with _temporary_budget(100000):
             result = detector.build_spatial_tree(bpy.context, active_obj=a,
                                                  moving_verts={a: {0}})
+            merged = detector.build_spatial_tree(bpy.context, active_obj=a,
+                                                 moving_verts={a: [0], b: iter((1,))})
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
     # Vertex 0 moves in the shared mesh, so it moves on SM_B as well and its
@@ -972,6 +1021,11 @@ def case_shared_mesh_moving_vertices_excluded():
     assert all((co - b_v0).length > 1e-5 for co in usable)
     assert all((co - a_v0).length > 1e-5 for co in usable)
     assert len(usable) == 14, len(usable)  # 7 + 7 remaining vertices
+    assert merged.point_count == 12
+    for obj in (a, b):
+        for index in (0, 1):
+            world = obj.matrix_world @ obj.data.vertices[index].co
+            assert all((co - world).length > 1e-5 for co in merged.points)
 
 
 def case_edit_hidden_vertices_excluded():
@@ -991,6 +1045,41 @@ def case_edit_hidden_vertices_excluded():
         assert not result.limit_exceeded
         assert result.point_count == 6, result.point_count
         assert all((co - hidden).length > 1e-5 for co in result.points)
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_edit_hidden_selection_does_not_move():
+    _clear_scene()
+    obj = _add_cube("Hidden Selection", (0, 0, 0))
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(obj, 0)
+        bm = bmesh.from_edit_mesh(obj.data)
+        bm.verts.ensure_lookup_table()
+        visible, hidden = bm.verts[0], bm.verts[1]
+        visible_start, hidden_start = visible.co.copy(), hidden.co.copy()
+        hidden.select = True
+        hidden.hide = True
+        assert hidden.hide and hidden.select
+        assert obj.data.total_vert_sel == 2
+        with patch.object(movement, "_MAX_EDIT_MOVE_VERTICES", 1):
+            pivot, movers = movement.gather_movers(bpy.context)
+            assert (pivot - obj.matrix_world @ visible_start).length < 1e-6
+            assert len(movers) == 1 and len(movers[0].init_cos) == 1
+            delta = Vector((0.5, -0.25, 0.1))
+            movers[0].apply(delta)
+            assert (visible.co - visible_start - delta).length < 1e-6
+            assert hidden.co == hidden_start
+            movers[0].restore()
+
+        # Restore Blender's hide and selection invariants before its transform.
+        hidden.hide = False
+        hidden.select = False
+        hidden.hide_set(True)
+        assert bpy.ops.transform.translate(value=delta) == {"FINISHED"}
+        assert (visible.co - visible_start - delta).length < 1e-6
+        assert hidden.co == hidden_start
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -1403,8 +1492,8 @@ def _ortho_view(eye, target, half_height, size=(1600, 900)):
 
 
 def _candidate_keys(cands):
-    return [(c.type, tuple(c.location), tuple(c.reference_co), c.screen_dist, c.score,
-             c.target_name) for c in cands]
+    return [(c.type, tuple(c.location), tuple(c.reference_co), c.screen_dist, c.target_name)
+            for c in cands]
 
 
 def _both_backends(build, current, region, rv3d, mouse, radius, thr=30):
@@ -1419,6 +1508,47 @@ def _both_backends(build, current, region, rv3d, mouse, radius, thr=30):
         raise AssertionError(f"backends differ at #{first} (grid {len(grid)}, kd-tree {len(kd)}): "
                              f"{grid[first:first + 1]} vs {kd[first:first + 1]}")
     return found[0]
+
+
+def case_search_numeric_boundaries():
+    # w = z. Use a tiny positive depth to reach either grid boundary with
+    # ordinary world coordinates and keep the true screen distances distinct.
+    region = SimpleNamespace(width=2, height=2)
+    rv3d = SimpleNamespace(perspective_matrix=Matrix((
+        (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1), (0, 0, 1, 0),
+    )))
+    current = Vector()
+    boundary = 32 * detector._CELL_LIMIT
+    z = 2.0 ** -32
+    for sign in (-1, 1):
+        for offset in (4, 160):
+            mx, my = sign * (boundary + offset), -sign * (boundary + offset)
+            build = _build_from_points(
+                [((mx + sign * dx - 1) * z, (my - 1) * z, z) for dx in (6, -2, 40)],
+                names=["farther", "nearer", "outside"],
+            )
+            candidates = _both_backends(build, current, region, rv3d, (mx, my), 20, thr=32)
+            assert [c.target_name for c in candidates] == ["nearer", "farther"]
+
+    non_finite = (math.nan, math.inf, -math.inf)
+    for value in non_finite:
+        assert not _both_backends(build, current, region, rv3d, (value, 1), None)
+        assert not _both_backends(build, Vector((0, value, 0)), region, rv3d, (1, 1), None)
+        assert not detector.find_axis_candidates(build, current, region, rv3d,
+                                                 (1, value), axis_flags={"X"})
+    for threshold in (*non_finite, -1.0):
+        assert not _both_backends(build, current, region, rv3d, (1, 1), None, thr=threshold)
+        assert not detector.find_axis_candidates(build, current, region, rv3d, (1, 1),
+                                                 threshold, axis_flags={"X"})
+
+    region, rv3d = _top_view()
+    for value in non_finite:
+        bad = Vector((value, 0, 1))
+        assert utils.world_to_screen(region, rv3d, bad) is None
+        assert utils.pixel_world_size(region, rv3d, bad) is None
+    rv3d.view_matrix.zero()
+    assert utils.screen_to_world(region, rv3d, (100, 100), current) is None
+    assert utils.pixel_world_size(region, rv3d, current) is None
 
 
 def case_backends_match_across_views():
@@ -1830,7 +1960,7 @@ def case_hud_words():
             pass
 
     def cand(kind, name="Cube"):
-        return detector.SnapCandidate(kind, Vector(), Vector(), 3.0, 3.0, name)
+        return detector.SnapCandidate(kind, Vector(), Vector(), 3.0, target_name=name)
 
     assert hud.candidate_runs(cand("POINT"), utils.STATE_SNAPPED) == [
         ("Snapped", "accent"), ("Cube vertex", "text")]
@@ -1860,6 +1990,11 @@ def case_hud_words():
     assert words[-2:] == ["Snap Distance", "38 px"], words
     assert hud.limit_detail(3, 0) == "3 objects simplified"
     assert hud.limit_detail(3, 2) == "3 simplified, 2 left out"
+    assert hud.limit_detail(1, 0) == "1 object simplified"
+    assert hud.limit_detail(0, 1) == "1 object left out"
+    assert hud.limit_detail(0, 2) == "2 objects left out"
+    assert hud.limit_detail(1, 1) == "1 simplified, 1 left out"
+    assert hud.limit_detail(0, 0) == ""
 
     # Status bar: every icon exists in this Blender, Ctrl follows Snap Behavior
     valid = set(bpy.types.UILayout.bl_rna.functions["label"].parameters["icon"].enum_items.keys())
@@ -2002,7 +2137,13 @@ def case_translations():
         assert hud.moved_text("1 m", "X") == "X 軸に沿って 1 m 移動", hud.moved_text("1 m", "X")
         assert hud.scope_name("SELF") == "同じメッシュ"
         assert hud.scope_name("VISIBLE") == tr.pgettext_iface("Visible Objects") != "Visible Objects"
-        cand = detector.SnapCandidate("POINT", Vector(), Vector(), 1.0, 1.0, "Cube")
+        assert hud.limit_detail(1, 0) == "1 個を簡略化"
+        assert hud.limit_detail(3, 0) == "3 個を簡略化"
+        assert hud.limit_detail(0, 1) == "1 個を対象外にしました"
+        assert hud.limit_detail(0, 2) == "2 個を対象外にしました"
+        assert hud.limit_detail(1, 1) == "簡略化 1 個、対象外 1 個"
+        assert hud.limit_detail(0, 0) == ""
+        cand = detector.SnapCandidate("POINT", Vector(), Vector(), 1.0, target_name="Cube")
         assert hud.candidate_runs(cand, utils.STATE_SNAPPED) == [
             ("スナップ中", "accent"), ("Cube の頂点", "text")]
         assert i18n.rpt("Nothing selected to move") == "動かすものが選択されていません"
@@ -2344,6 +2485,14 @@ def case_large_mesh_budget():
         assert sum(meta.obj_name in small_names and meta.point_type == "POINT"
                    for meta in result.point_meta) == 75
 
+        with (_temporary_budget(110), patch.object(snap_points, "_MAX_SPARSE_SAMPLE", 256)):
+            result = detector.build_spatial_tree(ctx)
+        assert result.limit_exceeded and result.point_count == 108
+        assert result.source_vertex_count == 90
+        assert result.partial_objects == [large.name]
+        assert result.bounds_objects == small_names[:1]
+        assert result.skipped_objects == small_names[1:]
+
         far = _add_cube("Would exceed exact fit", (25, 0, 0))
         _select_only(active)
         with _temporary_budget(92):
@@ -2370,6 +2519,30 @@ def case_large_mesh_budget():
     hud = _sub("hud")
     runs = hud.mode_lines("VISIBLE", set(), False, None, None, False, large_mesh_limit=True)
     assert runs[-1][0][0] == "Large mesh targets limited"
+
+
+def case_large_mesh_sample_probe():
+    class Vertices:
+        reads = 0
+        finite = True
+
+        def __len__(self):
+            return 100
+
+        def __getitem__(self, index):
+            self.reads += 1
+            return SimpleNamespace(co=(index if self.finite else math.nan, 0, 0))
+
+    vertices = Vertices()
+    mesh = SimpleNamespace(vertices=vertices)
+    with patch.object(snap_points, "_MAX_SPARSE_SAMPLE", 20):
+        small = snap_points._sample_large_mesh(mesh, np.random.default_rng(42), 2)
+        assert vertices.reads == len(small) == 3
+        assert np.ptp(small[:, 0]) > 50  # the reduced sample still spans the mesh
+        vertices.reads = 0
+        vertices.finite = False
+        empty = snap_points._sample_large_mesh(mesh, np.random.default_rng(42), 0)
+        assert len(empty) == 0 and vertices.reads == 21
 
 
 def case_empty_search_and_summary_lifetime():
@@ -2441,6 +2614,43 @@ def case_gpu_state_after_draw_failure():
     assert state == {"blend": "ADDITIVE", "depth": "GREATER"}
 
 
+def case_align_guide_omits_zero_length():
+    drawing = _sub("drawing")
+    position = Vector((1, 2, 3))
+    candidate = detector.SnapCandidate("ALIGN_X", position, position + Vector((0, 1, 0)), 2)
+    op = SimpleNamespace(color_snap=(1, 1, 1, 1), snap_state=utils.STATE_SNAPPED,
+                         free_world=position, pivot_world=position.copy(), applied_world=position,
+                         constraint_mode=None)
+    gpu = drawing.gpu.state
+    with (patch.object(gpu, "blend_get", return_value="NONE"),
+          patch.object(gpu, "depth_test_get", return_value="NONE"),
+          patch.object(gpu, "blend_set"), patch.object(gpu, "depth_test_set"),
+          patch.object(drawing, "_visible_candidate", return_value=candidate),
+          patch.object(drawing, "_draw_lines") as draw):
+        drawing._draw_3d(op)
+    solid, dashed = [call.args[0] for call in draw.call_args_list]
+    assert not solid and dashed
+    assert all((start - end).length > 0 for start, end in zip(dashed[::2], dashed[1::2]))
+
+
+def case_redraw_after_context_teardown():
+    scene = object()
+    ops._tag_redraw_view3d(SimpleNamespace(window_manager=None), scene)
+    redrawn = []
+    viewport = SimpleNamespace(type="VIEW_3D", tag_redraw=lambda: redrawn.append(True))
+
+    class RemovedWindow:
+        @property
+        def screen(self):
+            raise ReferenceError("removed screen")
+
+    windows = [RemovedWindow(), SimpleNamespace(scene=scene, screen=None),
+               SimpleNamespace(scene=scene, screen=SimpleNamespace(areas=[viewport]))]
+    context = SimpleNamespace(window_manager=SimpleNamespace(windows=windows))
+    ops._tag_redraw_view3d(context, scene)
+    assert redrawn == [True]
+
+
 CASES = {
     "scene_props": case_scene_properties_registered,
     "scope_self": case_scope_self,
@@ -2463,6 +2673,7 @@ CASES = {
     "execute_moves_all_selected": case_execute_moves_all_selected,
     "execute_zero_scale_parent": case_execute_zero_scale_parent,
     "execute_child_of": case_execute_child_of,
+    "child_of_partial_channels": case_child_of_partial_channels,
     "selected_scope_moves_active_only": case_selected_scope_moves_active_only,
     "execute_edit_multi_object": case_execute_edit_mode_multi_object,
     "execute_zero_scale_edit": case_execute_zero_scale_edit,
@@ -2472,6 +2683,7 @@ CASES = {
     "moving_verts_no_budget": case_moving_vertices_do_not_use_budget,
     "shared_mesh_moving_excluded": case_shared_mesh_moving_vertices_excluded,
     "edit_hidden_vertices_excluded": case_edit_hidden_vertices_excluded,
+    "edit_hidden_selection": case_edit_hidden_selection_does_not_move,
     "edit_proxy_uses_eligible_vertices": case_edit_proxy_excludes_moving_and_hidden_vertices,
     "budget_caps_total_points": case_budget_caps_total_points,
     "budget_sampling_covers_mesh": case_budget_sampling_covers_mesh,
@@ -2489,6 +2701,7 @@ CASES = {
     "navigation_binding_rules": case_navigation_binding_rules,
     "backends_match_views": case_backends_match_across_views,
     "backends_match_edge_cases": case_backends_match_edge_cases,
+    "search_numeric_boundaries": case_search_numeric_boundaries,
     "kdtree_cone_rim": case_kdtree_cone_rim,
     "search_backend_setting": case_search_backend_setting,
     "kdtree_edit_mode_excludes_moving": case_kdtree_edit_mode_excludes_moving,
@@ -2507,9 +2720,12 @@ CASES = {
     "following_targets": case_following_targets,
     "large_mesh_guards": case_large_mesh_guards,
     "large_mesh_budget": case_large_mesh_budget,
+    "large_mesh_sample_probe": case_large_mesh_sample_probe,
     "empty_search_and_summary_lifetime": case_empty_search_and_summary_lifetime,
     "constrained_drag_tracking": case_constrained_drag_tracking,
     "gpu_state_after_draw_failure": case_gpu_state_after_draw_failure,
+    "align_guide_omits_zero_length": case_align_guide_omits_zero_length,
+    "redraw_after_context_teardown": case_redraw_after_context_teardown,
     "redo_keeps_move_settings": case_redo_keeps_move_settings,
     "cancelled_execute_keeps_scene_settings": case_cancelled_execute_keeps_scene_settings,
 }

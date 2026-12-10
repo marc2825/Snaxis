@@ -168,7 +168,15 @@ def status_text(behavior) -> str:
 
 def limit_detail(simplified: int, skipped: int) -> str:
     """Second line of the sidebar's limit warning (short for the narrow sidebar)."""
-    if skipped:
+    if simplified and skipped:
         return iface("{simplified} simplified, {skipped} left out").format(
             simplified=simplified, skipped=skipped)
-    return iface("{simplified} objects simplified").format(simplified=simplified)
+    if simplified == 1:
+        return iface("1 object simplified")
+    if simplified:
+        return iface("{simplified} objects simplified").format(simplified=simplified)
+    if skipped == 1:
+        return iface("1 object left out")
+    if skipped:
+        return iface("{skipped} objects left out").format(skipped=skipped)
+    return ""

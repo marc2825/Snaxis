@@ -3,8 +3,8 @@
 
 """Find snap candidates near the moving point.
 
-Snap points are collected once per move (snap_points.py).  Two search methods
-return the same candidates:
+Snap points are collected once per move (snap_points.py).
+Two search methods return the same candidates:
 
 - GRID (default): screen grid of the projected points, rebuilt when the view changes.
 - KDTREE (experimental): 3D KD-tree built at move start; a query searches only the
@@ -66,7 +66,6 @@ class SnapCandidate:
     location: Vector     # where to snap (world)
     reference_co: Vector # moving point; for ALIGN_*, the snap point aligned to
     screen_dist: float   # px from the moving point
-    score: float         # sort key (lower is better)
     target_name: str = ""
 
 
@@ -215,9 +214,11 @@ def _screen_index(build, region, rv3d, cell_px):
 
 
 def _cell_key(cx, cy):
-    cx = max(-_CELL_LIMIT, min(_CELL_LIMIT, cx))
-    cy = max(-_CELL_LIMIT, min(_CELL_LIMIT, cy))
     return (cx + _CELL_LIMIT) * (2 * _CELL_LIMIT + 1) + (cy + _CELL_LIMIT)
+
+
+def _cell_coord(pixel, cell_px):
+    return math.floor(max(-_CELL_LIMIT, min(_CELL_LIMIT, pixel / cell_px)))
 
 
 def _rank(screen_dist, tie_break, last=None):
@@ -237,8 +238,8 @@ def _grid_hits(build, region, rv3d, mouse_xy, thr):
         return None
     mx, my = float(mouse_xy[0]), float(mouse_xy[1])
     cell = index["cell"]
-    cx0, cx1 = int(np.floor((mx - thr) / cell)), int(np.floor((mx + thr) / cell))
-    cy0, cy1 = int(np.floor((my - thr) / cell)), int(np.floor((my + thr) / cell))
+    cx0, cx1 = _cell_coord(mx - thr, cell), _cell_coord(mx + thr, cell)
+    cy0, cy1 = _cell_coord(my - thr, cell), _cell_coord(my + thr, cell)
     slices = []
     for cx in range(cx0, cx1 + 1):
         lo = np.searchsorted(keys, _cell_key(cx, cy0), side="left")
@@ -349,8 +350,6 @@ def _kdtree_range(build, current_co, query_radius, region, rv3d, mouse_xy, thr):
         return finite
     cur = np.array([float(c) for c in current_co], dtype=np.float64)
     radius = math.inf if query_radius is None else float(query_radius)
-    if math.isnan(radius) or radius < 0.0 or (not math.isinf(radius) and not np.isfinite(cur).all()):
-        return finite[:0]              # nothing passes the exact tests either
     pm = _perspective(rv3d)
     try:
         cone = _sight_cone(pm, float(region.width), float(region.height), mouse_xy,
@@ -421,6 +420,13 @@ def _kdtree_hits(build, current_co, region, rv3d, mouse_xy, thr, query_radius):
 # Query
 # ---------------------------------------------------------------------------
 
+def _valid_query(current_co, region, mouse_xy, threshold):
+    return (math.isfinite(threshold) and threshold >= 0.0
+            and region.width > 0 and region.height > 0
+            and all(map(math.isfinite, current_co))
+            and all(map(math.isfinite, mouse_xy)))
+
+
 def find_candidates(
     build_result: BuildResult,
     current_co: Vector,
@@ -440,8 +446,12 @@ def find_candidates(
     """
     if build_result is None or build_result.point_count == 0:
         return []
-    backend = _check_backend(backend or build_result.backend)
     thr = float(snap_distance_px)
+    if not _valid_query(current_co, region, mouse_xy, thr):
+        return []
+    if query_radius is not None and not query_radius >= 0.0:
+        return []
+    backend = _check_backend(backend or build_result.backend)
     if backend == SEARCH_KDTREE:
         hits = _kdtree_hits(build_result, current_co, region, rv3d, mouse_xy, thr, query_radius)
     else:
@@ -474,7 +484,6 @@ def find_candidates(
             location=Vector(build_result.coords[i]),
             reference_co=current_co.copy(),
             screen_dist=float(d_screen[k]),
-            score=float(d_screen[k]),
             target_name=names[build_result.obj_index[i]],
         ))
     return result
@@ -529,7 +538,9 @@ def find_axis_candidates(
         return []
 
     thr = float(snap_distance_px)
-    mouse_v = Vector((float(mouse_xy[0]), float(mouse_xy[1])))
+    if not _valid_query(current_co, region, mouse_xy, thr):
+        return []
+    mx, my = mouse_xy
     exclude = _exclude_mask(build_result)
     view_dir = _view_direction(rv3d)
     coords = build_result.coords
@@ -566,7 +577,7 @@ def find_axis_candidates(
                 screen = world_to_screen(region, rv3d, align)
                 if screen is None:
                     break
-                d = (screen - mouse_v).length
+                d = math.hypot(screen.x - mx, screen.y - my)
                 if d > thr:
                     break
                 ref = members[np.argmin(np.linalg.norm(coords[members] - cur, axis=1))]
@@ -575,7 +586,6 @@ def find_axis_candidates(
                     location=align,
                     reference_co=Vector(coords[ref]),
                     screen_dist=d,
-                    score=d,
                     target_name=build_result.obj_names[build_result.obj_index[ref]],
                 )))
 

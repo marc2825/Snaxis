@@ -4,6 +4,7 @@
 """Translate the current selection and restore its original coordinates."""
 
 import traceback
+from itertools import islice
 
 import bmesh
 from mathutils import Vector
@@ -163,13 +164,17 @@ def gather_movers(context, scope=None):
         count = 0
         objects = _edit_mode_objects(context)
         if sum(obj.data.total_vert_sel for obj in objects) > _MAX_EDIT_MOVE_VERTICES:
-            raise EditMoveTooLarge
+            # Check the visible selection before allocating the move snapshot.
+            selected = (vert for obj in objects for vert in bmesh.from_edit_mesh(obj.data).verts
+                        if vert.select and not vert.hide)
+            if next(islice(selected, _MAX_EDIT_MOVE_VERTICES, None), None) is not None:
+                raise EditMoveTooLarge
         for obj in objects:
             bm = bmesh.from_edit_mesh(obj.data)
             # Index i matches mesh.vertices once the edit mesh is flushed.
             sel = {}
             for i, vert in enumerate(bm.verts):
-                if vert.select:
+                if vert.select and not vert.hide:
                     if count + len(sel) >= _MAX_EDIT_MOVE_VERTICES:
                         raise EditMoveTooLarge
                     sel[i] = vert, vert.co.copy()

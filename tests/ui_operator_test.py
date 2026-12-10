@@ -564,18 +564,29 @@ def _steps():
     ev("MOUSEMOVE", "NOTHING", dx=30)
     yield STEP
     view_before = rv3d.view_rotation.copy()
-    ev("NUMPAD_7", "PRESS", ctrl=True)
-    ev("NUMPAD_7", "RELEASE", ctrl=True)
-    yield STEP
+    view_prefs = bpy.context.preferences.view
+    smooth_view = view_prefs.smooth_view
+    try:
+        view_prefs.smooth_view = 0
+        ev("NUMPAD_7", "PRESS", ctrl=True)
+        yield STEP
+        ev("NUMPAD_7", "RELEASE", ctrl=True)
+        yield STEP
+    finally:
+        view_prefs.smooth_view = smooth_view
     rv3d.update()
     check("ctrl_numpad_view_passes",
-          view_before.rotation_difference(rv3d.view_rotation).angle > 0.1)
+          view_before.rotation_difference(rv3d.view_rotation).angle > 0.1,
+          f"rotation {tuple(view_before)} -> {tuple(rv3d.view_rotation)}")
     distance_before = rv3d.view_distance
     ev("WHEELUPMOUSE", "PRESS")                    # plain wheel: zoom passes
     yield STEP
     check("wheel_zoom_passes", abs(rv3d.view_distance - distance_before) > 1e-4,
           f"{distance_before:.3f} -> {rv3d.view_distance:.3f}")
+    ev("MOUSEMOVE", "NOTHING", dx=30)
+    yield STEP
     rotation_before = rv3d.view_rotation.copy()
+    before = world()
     ev("MIDDLEMOUSE", "PRESS", dx=30)              # middle-drag: orbit passes
     ev("MOUSEMOVE", "NOTHING", dx=110, dy=40)
     yield STEP
@@ -584,8 +595,19 @@ def _steps():
     rv3d.update()
     check("middle_drag_orbit_passes",
           rotation_before.rotation_difference(rv3d.view_rotation).angle > 0.01)
-    ev("MOUSEMOVE", "NOTHING", dx=30)
+    ev("PAGE_UP", "PRESS", dx=110, dy=40)
     yield STEP
+    check("middle_drag_key_no_jump", (world() - before).length < 1e-3,
+          f"jumped {(world() - before).length:.4f}")
+    ev("MOUSEMOVE", "NOTHING", dx=110, dy=40)
+    yield STEP
+    check("middle_drag_no_jump", (world() - before).length < 1e-3,
+          f"jumped {(world() - before).length:.4f}")
+    ev("MOUSEMOVE", "NOTHING", dx=135, dy=40)
+    yield STEP
+    screen_delta = px(world()) - px(before)
+    check("middle_drag_resumes_from_release", (screen_delta - Vector((25, 0))).length < 1.0,
+          str(tuple(screen_delta)))
     ev("NUMPAD_0", "PRESS", ctrl=True)
     ev("NUMPAD_0", "RELEASE", ctrl=True)
     ev("WHEELUPMOUSE", "PRESS", alt=True)
@@ -615,6 +637,57 @@ def _steps():
               snaxis.ops._read_settings(scene) == settings_before and op.constraint_mode is None)
         ev("ESC", "PRESS")
         yield STEP
+
+    # A customized Click Drag binding needs both the button press and the
+    # first mouse move to reach Blender's drag detection.
+    def rotate_binding(value):
+        view_map = bpy.context.window_manager.keyconfigs.user.keymaps["3D View"]
+        return next(item for item in view_map.keymap_items
+                    if item.idname == "view3d.rotate" and item.type == "MIDDLEMOUSE"
+                    and item.value == value
+                    and not (item.shift or item.ctrl or item.alt or item.oskey))
+
+    rotate_binding("PRESS").value = "CLICK_DRAG"
+    try:
+        ev("MOUSEMOVE", "NOTHING")
+        yield STEP
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            result = bpy.ops.view3d.snaxis_move("INVOKE_DEFAULT")
+        check("custom_drag:modal_started", result == {"RUNNING_MODAL"})
+        ev("MOUSEMOVE", "NOTHING", dx=25)
+        yield STEP
+        before, rotation_before = world(), rv3d.view_rotation.copy()
+        ev("MIDDLEMOUSE", "PRESS", dx=25)
+        yield STEP
+        ev("MOUSEMOVE", "NOTHING", dx=90, dy=40)
+        yield STEP
+        ev("MOUSEMOVE", "NOTHING", dx=120, dy=45)
+        yield STEP
+        ev("MIDDLEMOUSE", "RELEASE", dx=120, dy=45)
+        yield STEP
+        ev("MOUSEMOVE", "NOTHING", dx=120, dy=45)
+        yield STEP
+        check("custom_click_drag_orbits",
+              rotation_before.rotation_difference(rv3d.view_rotation).angle > 0.01)
+        check("custom_click_drag_no_jump", (world() - before).length < 1e-3)
+
+        addon_map = bpy.context.window_manager.keyconfigs.addon.keymaps["3D View"]
+        conflict = addon_map.keymap_items.new(
+            "snaxis_test.probe", type="MIDDLEMOUSE", value="PRESS", head=True)
+        try:
+            calls = SNAXIS_TEST_OT_probe.calls
+            yield STEP
+            ev("MIDDLEMOUSE", "PRESS", dx=120, dy=45)
+            ev("MIDDLEMOUSE", "RELEASE", dx=120, dy=45)
+            yield STEP
+            check("custom_click_drag_blocks_other_middle_press", SNAXIS_TEST_OT_probe.calls == calls)
+        finally:
+            addon_map.keymap_items.remove(conflict)
+        ev("ESC", "PRESS")
+        yield STEP
+    finally:
+        rotate_binding("CLICK_DRAG").value = "PRESS"
+
     scene.camera = camera_before
     scene.frame_current = frame_before
     rv3d.view_distance = 12.0
@@ -664,6 +737,34 @@ def _steps():
     yield STEP
     check("rmb_after_snap_restores", not _running()
           and (child.location - start_loc).length < 1e-6)
+
+    # Feed an event stream with no Ctrl RELEASE, as can happen if another
+    # modal operator or the window system takes the release.
+    for behavior, held_state, released_state in (
+            (snaxis.utils.SNAP_EXACT, snaxis.utils.STATE_FREE, snaxis.utils.STATE_SNAPPED),
+            (snaxis.utils.SNAP_PULL, snaxis.utils.STATE_SNAPPED, snaxis.utils.STATE_PULLING)):
+        with _MoveSpy() as spy:
+            yield from start_modal(f"missed_ctrl_release_{behavior}")
+            ev("MOUSEMOVE", "NOTHING", **near)
+            yield STEP
+            op = spy.op
+            op._behavior = behavior
+
+            def send(key, value, ctrl=False):
+                event = SimpleNamespace(type=key, value=value, ctrl=ctrl, alt=False, shift=False,
+                                        oskey=False, mouse_x=cx + near["dx"], mouse_y=cy + near["dy"])
+                with bpy.context.temp_override(window=win, area=area, region=region):
+                    op._handle_event(bpy.context, event)
+
+            send("LEFT_CTRL", "PRESS", ctrl=True)
+            send("RIGHT_CTRL", "PRESS", ctrl=True)
+            send("LEFT_CTRL", "RELEASE")
+            check(f"other_ctrl_still_held_{behavior}", spy.state() == held_state, spy.state())
+            send("PAGE_UP", "PRESS")  # no RIGHT_CTRL release delivered
+            check(f"missed_ctrl_release_recovered_{behavior}", spy.state() == released_state,
+                  spy.state())
+            ev("ESC", "PRESS")
+            yield STEP
 
     # Reachable: Snapped (the vertex of 4. again, watched through the spy)
     with _MoveSpy() as spy:
@@ -959,6 +1060,42 @@ def _steps():
     bm = bmesh.from_edit_mesh(child.data)
     bm.verts.ensure_lookup_table()
     check("edit_mode_esc_restores", (bm.verts[0].co - orig).length < 1e-6)
+
+    # Pan in an orthographic view while an axis-constrained vertex is moving.
+    scene.snaxis_target_scope = "COLLECTION"  # no targets in this fixture
+    previous_view = rv3d.view_perspective, rv3d.view_rotation.copy(), rv3d.view_location.copy()
+    rv3d.view_perspective = "ORTHO"
+    rv3d.view_rotation = Euler((0, 0, 0)).to_quaternion()
+    rv3d.update()
+    yield STEP
+    yield from start_modal("edit_pan")
+    ev("X", "PRESS")
+    ev("X", "RELEASE")
+    ev("MOUSEMOVE", "NOTHING", dx=25)
+    yield STEP
+    before_vertex = bm.verts[0].co.copy()
+    before_view = rv3d.view_location.copy()
+    ev("MIDDLEMOUSE", "PRESS", dx=25, shift=True)
+    ev("MOUSEMOVE", "NOTHING", dx=90, dy=45, shift=True)
+    yield STEP
+    ev("MIDDLEMOUSE", "RELEASE", dx=90, dy=45, shift=True)
+    yield STEP
+    check("edit_pan_view_moved", (rv3d.view_location - before_view).length > 1e-3)
+    ev("MOUSEMOVE", "NOTHING", dx=90, dy=45)
+    yield STEP
+    check("edit_pan_no_jump", (bm.verts[0].co - before_vertex).length < 1e-4)
+    ev("MOUSEMOVE", "NOTHING", dx=110, dy=55)
+    yield STEP
+    vertex_delta = child.matrix_world.to_3x3() @ (bm.verts[0].co - before_vertex)
+    check("edit_pan_resumes_along_x",
+          abs(vertex_delta.x) > 1e-3 and abs(vertex_delta.y) + abs(vertex_delta.z) < 1e-5,
+          str(tuple(vertex_delta)))
+    ev("ESC", "PRESS")
+    yield STEP
+    check("edit_pan_esc_restores", (bm.verts[0].co - orig).length < 1e-6)
+    rv3d.view_perspective, rv3d.view_rotation, rv3d.view_location = previous_view
+    rv3d.update()
+    scene.snaxis_target_scope = "SELF"
 
     # Ctrl+Numpad+ / - are Select More / Less in Edit Mode: not mid-move
     selected_before = sum(v.select for v in bm.verts)

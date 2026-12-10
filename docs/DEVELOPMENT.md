@@ -35,6 +35,8 @@ Case names are the keys of `CASES` in the runner. It exits with status 1 if any 
 
 `--module NAME` runs the cases against the add-on Blender already has enabled under that name instead of the source folder; CI uses it for the installed extension (see [Extension](#extension)).
 
+The Child Of test measures Blender's evaluated world translation along each location axis. Blender 4.0.2, 4.2.23, 5.2.4, and 5.3.1 agree with Snaxis on reachable deltas with reflected target and inverse matrices, shear in the inverse, partial channels, all rotation modes, and influences 0, 0.5, and 1. [#54](https://github.com/marc2825/Snaxis/issues/54)
+
 Pass `--python-exit-code 1` to every Blender that runs a test script (CI does): without it, an exception the script does not catch, such as the add-on failing to register, ends Blender with exit code 0 and the run looks green.
 
 ### UI
@@ -206,6 +208,10 @@ The 3.0.1 comparison used Blender 5.3.0 on Windows with 248,004 evaluated vertic
 | KD-tree, 200,000 | 99.7 → 98.3 | 0.362 → 0.384 | 55 → 44 |
 
 A separate test lowered the bulk-read threshold to 100,000 vertices to exercise the bounded sampler on one mesh with 251,001 evaluated vertices. Its first build kept 50,000 points in 51 ms with 11 MiB of peak growth. The tests also verify deterministic samples and that oversized edit meshes bypass the bulk read. The 16-million-vertex fixture was not rerun locally for 3.0.1.
+
+On Blender 5.3.1 for Windows, a mesh with 1,203,409 evaluated vertices and a 1,000-point budget took 35 ms to collect on the first build and 28 ms on a rebuild. Checking the budget with fewer sparse reads brought those medians to 8 ms and 2 ms over three runs and kept all 1,000 points. [#55](https://github.com/marc2825/Snaxis/issues/55)
+
+An orthographic prototype tested bounding boxes against the viewport planes for 5,000 offscreen cubes and one large floor with an offscreen center. It recognized the floor as inside the view and increased the median time spent checking visibility from 24 ms to 131 ms over five runs. Collection still sorts with the center-point check to keep viewport prioritization fast in scenes with many objects. [#55](https://github.com/marc2825/Snaxis/issues/55)
 
 #### Edit Mode normals
 

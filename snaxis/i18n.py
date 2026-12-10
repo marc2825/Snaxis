@@ -73,6 +73,9 @@ MESSAGES = {
     "Snap point limit reached": "スナップ点が上限に達しました",
     "Large mesh targets limited": "大規模メッシュのスナップを制限",
     "{simplified} objects simplified": "{simplified} 個を簡略化",
+    "1 object simplified": "1 個を簡略化",
+    "1 object left out": "1 個を対象外にしました",
+    "{skipped} objects left out": "{skipped} 個を対象外にしました",
     "{simplified} simplified, {skipped} left out": "簡略化 {simplified} 個、対象外 {skipped} 個",
     "Add-on preferences are unavailable": "アドオンの設定を読み込めません",
 

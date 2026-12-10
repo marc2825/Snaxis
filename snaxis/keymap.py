@@ -3,9 +3,9 @@
 
 """The add-on's keymap item: Move with Guides on Shift+F in the 3D View.
 
-Only this item is added (register) and removed (unregister).  Users change it in
-the add-on preferences or Preferences > Keymap.  "Enable Snaxis" is checked by the
-operator's poll(), not here.
+Only this item is added (register) and removed (unregister).
+Users change it in the add-on preferences or 'Preferences > Keymap'.
+"Enable Snaxis" is checked by the operator's poll(), not here.
 """
 
 import bpy

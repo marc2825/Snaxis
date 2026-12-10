@@ -170,16 +170,28 @@ def _to_world(local, matrix) -> np.ndarray:
     return local.astype(np.float64) @ m[:3, :3].T + m[:3, 3]
 
 
-def _sample_large_mesh(mesh, size, rng):
+def _sample_large_mesh(mesh, rng, fit_limit):
     """One random vertex per index interval, without reading the whole mesh."""
-    size = min(size, _MAX_SPARSE_SAMPLE)
     vertices = mesh.vertices
+    size = min(len(vertices), _MAX_SPARSE_SAMPLE)
     edges = np.arange(size + 1, dtype=np.int64) * len(vertices) // size
     indices = edges[:-1] + rng.integers(0, np.diff(edges))
-    sample = np.empty((size, 3), dtype=np.float32)
-    for row, index in enumerate(indices):
-        sample[row] = vertices[int(index)].co
-    return sample[np.isfinite(sample).all(axis=1)]
+
+    def read(selected):
+        sample = np.empty((len(selected), 3), dtype=np.float32)
+        for row, index in enumerate(selected):
+            sample[row] = vertices[int(index)].co
+        return sample[np.isfinite(sample).all(axis=1)]
+
+    # One finite point over the available slots proves the original sample
+    # overflows. Keep the full sample when that test is inconclusive.
+    probe_size = fit_limit + 1
+    if probe_size <= size // 2:
+        picks = (2 * np.arange(probe_size) + 1) * size // (2 * probe_size)
+        sample = read(indices[picks])
+        if len(sample) == probe_size:
+            return sample
+    return read(indices)
 
 
 def _proxy_coords(source, local=None) -> np.ndarray:
@@ -343,7 +355,7 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
         edited_data = {obj.data for obj in roots}
         for obj, idx in moving_verts.items():
             key = obj.data.as_pointer()
-            moving_by_data[key] = (moving_by_data[key] | set(idx) if key in moving_by_data else idx)
+            moving_by_data.setdefault(key, set()).update(idx)
     skip = _moving_dependencies(roots, edited_data)
     candidates = [obj for obj in candidates if obj not in skip]
     if not candidates:
@@ -404,7 +416,11 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
         filtered = False
         if large:
             large_mesh_limit = True
-            local = None if over_budget else _sample_large_mesh(mesh, count, rng)
+            proxy = _proxy_coords(source)
+            proxy = proxy[np.isfinite(proxy).all(axis=1)]
+            local = None
+            if not over_budget:
+                local = _sample_large_mesh(mesh, rng, max(0, remaining - len(proxy)))
             count = 0 if local is None else len(local)
         else:
             local = _local_coords(mesh)
@@ -431,8 +447,9 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             total_verts += count
             continue
 
-        proxy = _proxy_coords(source, local if use_edit_mesh or filtered else None)
-        proxy = proxy[np.isfinite(proxy).all(axis=1)]
+        if not large:
+            proxy = _proxy_coords(source, local if use_edit_mesh or filtered else None)
+            proxy = proxy[np.isfinite(proxy).all(axis=1)]
         # For a large mesh, count is already its (bounded) sample size.
         needed = count + len(proxy) if large else count
         first_overflow = not over_budget and needed > remaining

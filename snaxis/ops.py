@@ -4,11 +4,11 @@
 """The Move with Guides modal operator.
 
 Keys: LMB / Enter confirm, RMB / Esc cancel, hold Ctrl to switch snapping,
-X / Y / Z (Shift: plane) constrain, A Align Only, S Snap To, PageUp / PageDown or
-Alt+Wheel Snap Distance.  Settings changed with keys are kept on confirm and
-restored on cancel.
+X / Y / Z (Shift: plane) constrain, A Align Only, S Snap To, PageUp / PageDown or Alt+Wheel Snap Distance.
+Settings changed with keys are kept on confirm and restored on cancel.
 """
 
+import math
 import traceback
 from collections import namedtuple
 
@@ -105,8 +105,7 @@ _EVENT_TYPE_ALIASES = {
 }
 
 
-def first_binding(keymaps, event):
-    """Operator id of the first active item in *keymaps* that *event* triggers."""
+def _matching_items(keymaps, event, value, *, include_key_modifiers=False):
     types = _EVENT_TYPE_ALIASES.get(event.type, (event.type,))
     for km in keymaps:
         if km is None:
@@ -114,23 +113,53 @@ def first_binding(keymaps, event):
         for kmi in km.keymap_items:
             if not kmi.active or kmi.type not in types:
                 continue
-            if kmi.value not in (event.value, "ANY"):
+            if kmi.value not in (value, "ANY"):
                 continue
-            if getattr(kmi, "key_modifier", "NONE") not in ("NONE", None):
+            if (not include_key_modifiers
+                    and getattr(kmi, "key_modifier", "NONE") not in ("NONE", None)):
                 continue
+            direction = getattr(kmi, "direction", "ANY")
+            if value == "CLICK_DRAG" and event.value == value:
+                if direction not in ("ANY", getattr(event, "direction", "ANY")):
+                    continue
             if _modifiers_match(kmi, event):
-                return kmi.idname
-    return None
+                yield kmi
+
+
+def first_binding(keymaps, event):
+    """Operator id of the first active item in *keymaps* that *event* triggers."""
+    item = next(_matching_items(keymaps, event, event.value), None)
+    return item.idname if item is not None else None
+
+
+def _navigation_keymaps(context):
+    keymaps = context.window_manager.keyconfigs.user.keymaps
+    names = _MODE_KEYMAPS.get(context.mode, ()) + _SHARED_KEYMAPS
+    return [keymaps.get(name) for name in names]
 
 
 def passes_to_navigation(context, event) -> bool:
     """True when *event* would only navigate the view (see _VIEW_OPERATORS)."""
     if event.type not in _NAVIGATION_EVENTS:
         return False
-    keyconfig = context.window_manager.keyconfigs.user
-    names = _MODE_KEYMAPS.get(context.mode, ()) + _SHARED_KEYMAPS
-    keymaps = [keyconfig.keymaps.get(name) for name in names]
-    return first_binding(keymaps, event) in _VIEW_OPERATORS
+    return first_binding(_navigation_keymaps(context), event) in _VIEW_OPERATORS
+
+
+def _view_event_items(context, event):
+    # Include tool and global keymaps when screening drag input for conflicts.
+    keymaps = context.window_manager.keyconfigs.user.keymaps
+    view_maps = (km for km in keymaps
+                 if not km.is_modal and km.space_type in {"VIEW_3D", "EMPTY"}
+                 and km.name not in {"View2D", "View2D Buttons List"})
+    return _matching_items(view_maps, event, event.value, include_key_modifiers=True)
+
+
+def _starts_navigation_drag(context, event):
+    drag = next(_matching_items(_navigation_keymaps(context), event, "CLICK_DRAG",
+                                include_key_modifiers=True), None)
+    return (drag is not None and drag.idname in _VIEW_OPERATORS
+            and drag.key_modifier == "NONE" and drag.direction == "ANY"
+            and next(_view_event_items(context, event), None) is None)
 
 # Every draw handler added, so unregister() can remove leftovers.
 _live_draw_handles: list = []
@@ -238,11 +267,23 @@ def _align_axes(scene) -> frozenset:
 
 def _tag_redraw_view3d(context, scene):
     """Redraw the guides and sidebars in every window showing the scene."""
-    for window in context.window_manager.windows:
-        if window.scene == scene:
-            for area in window.screen.areas:
+    try:
+        wm = context.window_manager
+        if wm is None or scene is None:
+            return
+        windows = tuple(wm.windows)
+    except ReferenceError:
+        return
+    for window in windows:
+        try:
+            screen = window.screen
+            if screen is None or window.scene != scene:
+                continue
+            for area in screen.areas:
                 if area.type == "VIEW_3D":
                     area.tag_redraw()
+        except ReferenceError:
+            continue
 
 
 # ----------------------------------------------------------------------
@@ -532,25 +573,50 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         steps = snap_distance_steps(event.type, event.value, event.alt, event.ctrl,
                                     event.shift, event.oskey)
         if steps:
-            self._change_snap_distance(context, steps)
+            self._awaiting_view_drag = False
+            self._change_snap_distance(steps)
+            self._do_snap(context, event)
             return {"RUNNING_MODAL"}
 
-        # View navigation passes through
-        if passes_to_navigation(context, event):
+        # Blender only synthesizes CLICK_DRAG if both PRESS and MOUSEMOVE
+        # are unhandled. Keep those events available only while awaiting an
+        # unambiguous middle-button navigation drag.
+        if self._awaiting_view_drag:
+            if (event.type == "MOUSEMOVE" and _within_region(event, self._region)
+                    and next(_view_event_items(context, event), None) is None):
+                return {"PASS_THROUGH"}
+            if (event.value == "PRESS"
+                    or event.type in {"MOUSEMOVE", "MIDDLEMOUSE", "WINDOW_DEACTIVATE"}):
+                self._awaiting_view_drag = False
+        is_middle_drag = event.type == "MIDDLEMOUSE" and event.value == "CLICK_DRAG"
+        if passes_to_navigation(context, event) and (not is_middle_drag or (
+                _within_region(event, self._region) and all(
+                    item.idname in _VIEW_OPERATORS for item in _view_event_items(context, event)))):
+            self._navigation_pending = True
+            if event.type in {"MIDDLEMOUSE", "TRACKPADPAN", "TRACKPADZOOM", "MOUSEROTATE",
+                              "MOUSESMARTZOOM", "NDOF_MOTION"}:
+                self._navigation_dragged = True
+            return {"PASS_THROUGH"}
+        if (event.type == "MIDDLEMOUSE" and event.value == "PRESS"
+                and _within_region(event, self._region)
+                and _starts_navigation_drag(context, event)):
+            self._awaiting_view_drag = True
             return {"PASS_THROUGH"}
 
         # Holding Ctrl switches snapping (see snap_rule)
         if event.type in _CTRL_KEYS:
-            held = event.value != "RELEASE"
+            if event.value == "PRESS":
+                self._ctrl_keys_down.add(event.type)
+            elif event.value == "RELEASE":
+                self._ctrl_keys_down.discard(event.type)
+            held = bool(self._ctrl_keys_down or event.ctrl)
             if held != self._ctrl_held:
                 self._ctrl_held = held
-                self._do_snap(context)
+                self._do_snap(context, event)
             return {"RUNNING_MODAL"}
 
         if event.type == "MOUSEMOVE":
-            self._last_mouse = _event_to_region(event, self._region)
-            self._ctrl_held = bool(event.ctrl)
-            self._do_snap(context)
+            self._do_snap(context, event)
             return {"RUNNING_MODAL"}
 
         pressed = event.value == "PRESS" and not getattr(event, "is_repeat", False)
@@ -558,10 +624,11 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
 
         # Axis / plane constraint, like G then X / Shift+X
         if pressed and not modified and event.type in _AXIS_KEYS:
-            self._sync_view()
+            if not self._sync_view(event):
+                return {"RUNNING_MODAL"}
             self._toggle_constraint(event.type, plane=event.shift)
             self._movement_at_view = apply_constraint(self._raw_at_view, self.constraint_mode)
-            self._do_snap(context)
+            self._do_snap(context, event)
             return {"RUNNING_MODAL"}
 
         # A: Align Only, S: Snap To
@@ -570,7 +637,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                 self._cycle_align(context)
             else:
                 self._cycle_scope(context)
-            self._do_snap(context)
+            self._do_snap(context, event)
             return {"RUNNING_MODAL"}
 
         # Swallow everything else so shortcuts (Ctrl+Z, Ctrl+S...) cannot fire mid-move.
@@ -603,12 +670,16 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         self._movement_at_view = Vector((0.0, 0.0, 0.0))
         self._raw_movement = Vector((0.0, 0.0, 0.0))  # before constraints
         self._view_matrix = None
+        self._awaiting_view_drag = False
+        self._navigation_pending = False
+        self._navigation_dragged = False
 
         # None (free), "X" / "Y" / "Z" (axis) or "YZ" / "XZ" / "XY" (plane)
         self.constraint_mode = None
 
         self._behavior = DEFAULT_SNAP_BEHAVIOR
         self._ctrl_held = False
+        self._ctrl_keys_down = set()
         self._settings_at_start = None
         self._empty_reason = None
 
@@ -726,13 +797,12 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
             self._rebuild(context)
         _tag_redraw_view3d(context, scene)
 
-    def _change_snap_distance(self, context, steps):
+    def _change_snap_distance(self, steps):
         value = step_snap_distance(self.snap_distance, steps)
         self.snap_distance_changed = True
         if value != self.snap_distance:
             self.snap_distance = value
             self.threshold_px = snap_distance_on_screen(value, self._ui_scale)
-        self._do_snap(context)
 
     def _keep_snap_distance(self, context):
         """On confirm: a Snap Distance changed mid-move becomes the setting."""
@@ -749,18 +819,38 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
     def _view_key(self):
         return self._rv3d.perspective_matrix.copy(), self._region.width, self._region.height
 
-    def _sync_view(self):
-        """Re-anchor mouse tracking after the view changed, so the selection does not jump."""
+    def _sync_view(self, event=None):
+        """Re-anchor in the new view at the cursor position before the next drag."""
+        after_navigation = self._navigation_dragged and event is not None
+        if self._navigation_pending:
+            self._rv3d.update()
         current = self._view_key()
-        if current == self._view_matrix:
-            return
-        self._view_matrix = current
-        self._start_mouse_world = screen_to_world(
-            self._region, self._rv3d, self._solved_mouse, self._start_world,
+        if current == self._view_matrix and not after_navigation:
+            self._navigation_pending = False
+            return True
+        anchor = self._solved_mouse
+        if after_navigation:
+            if event.type == "MOUSEMOVE":
+                # View operators may have consumed the last motion and release.
+                anchor = Vector((event.mouse_prev_x - self._region.x,
+                                 event.mouse_prev_y - self._region.y))
+            else:
+                anchor = _event_to_region(event, self._region)
+        start_mouse_world = screen_to_world(
+            self._region, self._rv3d, anchor, self._start_world,
         )
+        if start_mouse_world is None:
+            return False
+        self._view_matrix = current
+        self._navigation_pending = False
+        if after_navigation:
+            self._navigation_dragged = False
+        self._last_mouse = self._solved_mouse = anchor
+        self._start_mouse_world = start_mouse_world
         self._raw_at_view = self._raw_movement.copy()
         if self.free_world is not None:
             self._movement_at_view = self.free_world - self._start_world
+        return True
 
     def _query_radius(self) -> float:
         px = pixel_world_size(self._region, self._rv3d, self.free_world)
@@ -770,21 +860,32 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         return max(px * extent * QUERY_RADIUS_VIEWPORT_FRACTION, 1e-6)
 
     # --------------------------------------------------------- snap core
-    def _do_snap(self, context):
+    def _do_snap(self, context, event=None):
         threshold_px = self.threshold_px
 
-        self._sync_view()
+        if event is not None and event.type not in _CTRL_KEYS:
+            self._ctrl_held = bool(event.ctrl)
+            if not self._ctrl_held:
+                self._ctrl_keys_down.clear()
+        if not self._sync_view(event):
+            return
+        if event is not None and event.type == "MOUSEMOVE":
+            self._last_mouse = _event_to_region(event, self._region)
         mouse_world = screen_to_world(
             self._region, self._rv3d, self._last_mouse, self._start_world,
         )
         if mouse_world is None or self._start_mouse_world is None:
-            raise ValueError("Could not project the mouse in this viewport")
-        self._solved_mouse = self._last_mouse.copy()
-        self._raw_movement = self._raw_at_view + mouse_world - self._start_mouse_world
+            return
+        raw = self._raw_at_view + (mouse_world - self._start_mouse_world)
         movement = self._movement_at_view + constrained_drag(
             self._start_mouse_world, mouse_world, self._start_world, self._rv3d, self.constraint_mode,
         )
-        self.free_world = self._start_world + movement
+        free = self._start_world + movement
+        if not all(map(math.isfinite, (*raw, *movement, *free))):
+            return
+        self._solved_mouse = self._last_mouse.copy()
+        self._raw_movement = raw
+        self.free_world = free
 
         # Search around the moved point on screen, not the cursor (they can differ).
         free_screen = world_to_screen(self._region, self._rv3d, self.free_world)
@@ -824,7 +925,6 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                 )
 
         cand = candidates[0] if candidates else None
-        self.current_candidate = cand
         if cand is not None:
             if exact:
                 target = cand.location.copy()
@@ -833,12 +933,17 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
                 target = self.free_world.lerp(
                     cand.location, pull_ratio(cand.screen_dist, threshold_px, strength))
             # Snapping must not break an active axis / plane constraint.
-            self.applied_world = self._constrain_to_start(target)
+            applied = self._constrain_to_start(target)
         else:
-            self.applied_world = self.free_world.copy()
+            applied = self.free_world.copy()
 
+        delta = applied - self._start_world
+        if not all(map(math.isfinite, (*applied, *delta))):
+            return
+        self.applied_world = applied
+        self.current_candidate = cand
         self._movement_applied = True
-        self.pivot_world = self._apply_movement(context, self.applied_world - self._start_world)
+        self.pivot_world = self._apply_movement(context, delta)
 
         if cand is None:
             self.snap_state = STATE_NONE if search else STATE_FREE
@@ -975,3 +1080,8 @@ def _event_to_region(event, region) -> Vector:
                         float(event.mouse_y - region.y)))
     return Vector((float(event.mouse_region_x),
                     float(event.mouse_region_y)))
+
+
+def _within_region(event, region):
+    return (region.x <= event.mouse_x < region.x + region.width
+            and region.y <= event.mouse_y < region.y + region.height)

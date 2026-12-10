@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 marc2825
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import math
+
 import numpy as np
 from mathutils import Matrix, Vector
 from bpy_extras.view3d_utils import location_3d_to_region_2d, region_2d_to_location_3d
@@ -60,13 +62,20 @@ def object_center_world(obj) -> Vector:
 
 
 def world_to_screen(region, rv3d, world_co) -> "Vector | None":
-    """World point to region pixel coordinates; None if behind the view."""
-    return location_3d_to_region_2d(region, rv3d, world_co)
+    """World point to region pixels, or None if the projection is unavailable."""
+    screen = location_3d_to_region_2d(region, rv3d, world_co)
+    return screen if screen is not None and all(map(math.isfinite, screen)) else None
 
 
 def screen_to_world(region, rv3d, mouse_xy, depth_location) -> "Vector | None":
     """Region pixel coordinates to a world point at the depth of *depth_location*."""
-    return region_2d_to_location_3d(region, rv3d, mouse_xy, depth_location)
+    if region.width <= 0 or region.height <= 0:
+        return None
+    try:
+        world = region_2d_to_location_3d(region, rv3d, mouse_xy, depth_location)
+    except (ValueError, ZeroDivisionError):
+        return None  # singular view or point at infinity
+    return world if world is not None and all(map(math.isfinite, world)) else None
 
 
 def pixel_world_size(region, rv3d, world_co) -> "float | None":
@@ -78,7 +87,8 @@ def pixel_world_size(region, rv3d, world_co) -> "float | None":
     b = screen_to_world(region, rv3d, screen + Vector((1.0, 0.0)), world_co)
     if a is None or b is None:
         return None
-    return (b - a).length
+    size = (b - a).length
+    return size if math.isfinite(size) else None
 
 
 def world_to_local_matrix(local_to_world: Matrix) -> Matrix:
