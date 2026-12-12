@@ -245,6 +245,10 @@ The workflows get Blender through `.github/scripts/fetch-blender.sh`. Each run c
 
 What was checked for the latest release, and what was not. Update it with each release.
 
+**3.0.4** (2026-12-13)
+
+On Windows with Blender 5.3.1, the source and installed extension each passed 84 headless tests. The installed extension passed all 140 UI checks in Japanese with the grid and all 140 in English with the KD-tree. All 48 packaging checks passed. Both ZIP formats passed installation and upgrade tests from 2.3.1, including a restart. macOS was not tested.
+
 **3.0.2** (2026-12-06)
 
 - On Windows with Blender 5.3.0, the headless tests cover exact-fit and exceeded point budgets, stationary transform-only references in Edit Mode, and geometry dependencies through parenting, a constraint, a driver, a modifier, and Geometry Nodes. The normal tests compare face and vertex normals and tessellation on a nonplanar concave n-gon with Blender's translation and the full BMesh update.
