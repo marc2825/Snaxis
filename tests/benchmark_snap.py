@@ -20,8 +20,8 @@ Each query is compared with a brute-force ground truth over all points:
 
 - candidate:   within ``THRESHOLD_PX`` on screen of the moving point and
                within the world search radius, in front of the camera
-- best:        smallest screen distance; points within ``TIE_PX`` of each
-               other on screen are ordered by world distance
+- best:        smallest world distance among points within ``TIE_PX`` of the
+               smallest screen distance
 - miss_rate:   mean share of the ground-truth candidates the search does not
                return when asked for all of them (queries without any
                candidate are skipped; the first ``--checked`` queries)
@@ -215,8 +215,8 @@ def ground_truth(coords, screen, front, co, mouse, radius):
     idx = np.flatnonzero(ok)
     if idx.size == 0:
         return idx, None
-    order = np.lexsort((d_world[idx], np.floor(d_screen[idx] / TIE_PX)))
-    return idx, idx[order[0]]
+    tied = idx[d_screen[idx] <= d_screen[idx].min() + TIE_PX]
+    return idx, tied[np.argmin(d_world[tied])]
 
 
 # --------------------------------------------------------------- scenarios

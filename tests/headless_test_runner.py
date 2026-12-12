@@ -185,9 +185,12 @@ def case_scope_self():
     with _temporary_budget(100000):
         # Object Mode: the whole active object moves -> nothing to snap to.
         obj_mode = detector.build_spatial_tree(bpy.context, active_obj=a)
-        # Edit Mode: only the moving vertices are excluded.
-        edit_mode = detector.build_spatial_tree(bpy.context, active_obj=a,
-                                                moving_verts={a: {0, 1}})
+        bpy.ops.object.mode_set(mode="EDIT")
+        try:
+            edit_mode = detector.build_spatial_tree(bpy.context, active_obj=a,
+                                                    moving_verts={a: {0, 1}})
+        finally:
+            bpy.ops.object.mode_set(mode="OBJECT")
 
     assert obj_mode.point_count == 0
 
@@ -1188,7 +1191,7 @@ def case_find_recall_with_crowded_neighbours():
 
 
 def _brute_force_best(coords, region, rv3d, current, mouse, thr, radius, exclude=()):
-    best = None
+    candidates = []
     for i, c in enumerate(coords):
         if i in exclude:
             continue
@@ -1198,10 +1201,11 @@ def _brute_force_best(coords, region, rv3d, current, mouse, thr, radius, exclude
         d = (s - mouse).length
         w = (Vector(c) - current).length
         if d <= thr and w <= radius:
-            key = (int(d // 2.0), w)
-            if best is None or key < best[0]:
-                best = (key, i)
-    return None if best is None else best[1]
+            candidates.append((d, w, i))
+    if not candidates:
+        return None
+    limit = min(item[0] for item in candidates) + 2.0
+    return min((w, i) for d, w, i in candidates if d <= limit)[1]
 
 
 def case_find_matches_brute_force_perspective():
@@ -1250,7 +1254,7 @@ def case_axis_align_matches_brute_force_perspective():
         current = Vector((rnd.uniform(0, 8), rnd.uniform(0, 8), rnd.uniform(0, 6)))
         mouse = utils.world_to_screen(region, rv3d, current)
         for axis, idx in (("X", 0), ("Y", 1), ("Z", 2)):
-            best = None
+            candidates = []
             for c in coords:
                 align = current.copy()
                 align[idx] = c[idx]
@@ -1259,9 +1263,9 @@ def case_axis_align_matches_brute_force_perspective():
                     continue
                 d = (s - mouse).length
                 if d <= 30:
-                    key = (int(d // 2.0), abs(c[idx] - current[idx]))
-                    if best is None or key < best[0]:
-                        best = (key, c[idx])
+                    candidates.append((d, abs(c[idx] - current[idx]), c[idx]))
+            limit = min((item[0] for item in candidates), default=0) + 2.0
+            best = min(((w, value) for d, w, value in candidates if d <= limit), default=None)
             cands = detector.find_axis_candidates(build, current, region, rv3d, mouse,
                                                   snap_distance_px=30, axis_flags={axis})
             if best is None:
@@ -2651,7 +2655,216 @@ def case_redraw_after_context_teardown():
     assert redrawn == [True]
 
 
+def case_locked_shape_key():
+    _clear_scene()
+    locked = _add_cube("Locked", (10, 0, 0))
+    free = _add_cube("Free", (0, 0, 0))
+    locked.shape_key_add(name="Basis")
+    key = locked.shape_key_add(name="Raised")
+    if not hasattr(key, "lock_shape"):
+        raise Skip("shape key locking is unavailable")
+    locked.active_shape_key_index = 1
+    key.lock_shape = True
+    before = key.data[0].co.copy()
+    locked.select_set(True)
+    bpy.context.view_layer.objects.active = locked
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(locked, 0)
+        _edit_select_only_vertex(free, 0)
+        pivot, movers = movement.gather_movers(bpy.context)
+        assert [m.obj for m in movers] == [free]
+        bm = bmesh.from_edit_mesh(free.data)
+        bm.verts.ensure_lookup_table()
+        assert pivot == bm.verts[0].co
+        assert bpy.ops.view3d.snaxis_move(offset=(1, 0, 0)) == {"FINISHED"}
+        assert bm.verts[0].co == pivot + Vector((1, 0, 0))
+        bm.verts[0].select_set(False)
+        bmesh.update_edit_mesh(free.data)
+        assert bpy.ops.view3d.snaxis_move(offset=(1, 0, 0)) == {"CANCELLED"}
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    assert key.data[0].co == before
+
+
+def case_edit_shape_key_targets():
+    _clear_scene()
+    obj = _create_grid_object("Key target", x_verts=5, y_verts=5)
+    _select_only(obj)
+    obj.shape_key_add(name="Basis")
+    key = obj.shape_key_add(name="Raised")
+    key.data[1].co.z = 17
+    key.data[2].co.z = 42
+    key.value = 1
+    obj.active_shape_key_index = 1
+    bpy.context.scene.snaxis_target_scope = "SELF"
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        _edit_select_only_vertex(obj, 0)
+        bm = bmesh.from_edit_mesh(obj.data)
+        bm.verts.ensure_lookup_table()
+        bm.verts[0].co.z = 50
+        bm.verts[2].hide_set(True)
+        bmesh.update_edit_mesh(obj.data)
+        for budget in (100, 9):
+            with _temporary_budget(budget):
+                build = detector.build_spatial_tree(bpy.context, moving_verts={obj: {0}})
+            assert max(v.z for v in build.points) == 17
+            if budget == 100:
+                assert bm.verts[1].co in build.points and build.point_count == 23
+            else:
+                assert build.is_bounds.all()
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_dense_edit_center():
+    _clear_scene()
+    obj = _create_grid_object("Offset grid", (0, 0, 100.1))
+    _select_only(obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        bpy.ops.mesh.select_all(action="SELECT")
+        start, movers = movement.gather_movers(bpy.context)
+        assert abs(start.z - 100.1) < 1e-5, start
+        op = SimpleNamespace(_is_edit=True, _start_world=start, _movers=movers)
+        target = Vector((0, 0, 100.2))
+        reported = ops.SNAXIS_OT_modal_move._apply_movement(op, bpy.context, target - start)
+        verts = bmesh.from_edit_mesh(obj.data).verts
+        actual_z = math.fsum((obj.matrix_world @ v.co).z for v in verts) / len(verts)
+        assert abs(actual_z - 100.2) < 1e-5 and abs(actual_z - reported.z) < 1e-5
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def case_unselected_active():
+    _clear_scene()
+    ctx = bpy.context
+    active = _add_cube("Active", (2, 0, 0))
+    other = _add_cube("Selected", (0, 0, 0))
+    _select_only(active)
+    active.hide_select = True
+    ctx.view_layer.update()
+    assert not bpy.ops.view3d.snaxis_move.poll()
+    assert not movement.gather_movers(ctx)[1]
+    active.hide_select = False
+    active.select_set(False)
+    other.select_set(True)
+    ctx.scene.snaxis_target_scope = "SELF"
+    _, movers = movement.gather_movers(ctx)
+    assert [m.obj for m in movers] == [other]
+    build = detector.build_spatial_tree(ctx, exclude_objects=[m.obj for m in movers])
+    assert build.point_count == 0
+    assert not movement.gather_movers(ctx, scope="SELECTED")[1]
+    assert active.location.x == 2
+
+
+def case_ranking_across_boundary():
+    region, view = _top_view()
+    build = _build_from_points([(0.039, 0, 5), (0.041, 0, 1), (0.081, 0, 4), (0.085, 0, 0)],
+                               names=["Far", "Near", "Third", "Fourth"])
+    hits = _both_backends(build, Vector(), region, view, (500, 500), 10)
+    assert [c.target_name for c in hits] == ["Near", "Far", "Third", "Fourth"]
+    # The far edge is inclusive. A chain of overlapping ties cannot widen it.
+    order = detector._rank(np.array([1., 3., 3.1]), np.array([5., 4., 1.]))
+    assert order.tolist() == [1, 0, 2]
+
+
+def case_special_parent_translation():
+    _clear_scene()
+    ctx = bpy.context
+    ctx.scene.snaxis_target_scope = "VISIBLE"
+    parent = _add_cube("Vertex parent", (1, 2, 3))
+    parent.rotation_euler.z = 0.5
+    parent.scale = (2, 3, 4)
+    bpy.ops.object.armature_add()
+    rig = ctx.active_object
+    rig.rotation_euler.z = 0.23
+    bone = rig.pose.bones[0]
+    bone.rotation_mode = "XYZ"
+    bone.rotation_euler.x = 0.4
+    child = _add_cube("Child", (0, 0, 0))
+    child.rotation_euler.z = 0.25
+    for kind, relative in (("BONE", False), ("BONE", True), ("VERTEX", False), ("VERTEX_3", False)):
+        child.parent = rig if kind == "BONE" else parent
+        child.parent_type = kind
+        if kind == "BONE":
+            child.parent_bone = bone.name
+            bone.bone.use_relative_parent = relative
+        else:
+            child.parent_vertices = (3, 0, 6)
+        child.matrix_parent_inverse = Matrix.Rotation(0.3, 4, "Y")
+        for scale in ((1, 1, 2), (0, 1, 2), (0, 0, 0)):
+            child.scale = scale
+            child.location = (0, 0, 0)
+            ctx.view_layer.update()
+            for delta in (Vector((1, 0, 0)), Vector((0.2, 0.5, -1))):
+                before = child.matrix_world.translation.copy()
+                _run_move(delta)
+                ctx.view_layer.update()
+                moved = child.matrix_world.translation - before
+                assert (moved - delta).length < 1e-4, (kind, relative, scale, delta, moved)
+
+
+def case_bounds_skip_bulk_read():
+    _clear_scene()
+    ctx = bpy.context
+    ctx.scene.snaxis_target_scope = "VISIBLE"
+    mover = _add_cube("Mover", (0, 0, 0))
+    first = _create_grid_object("Sampled", (2, 0, 0), 20, 20)
+    second = _create_grid_object("Bounds", (5, 0, 0), 20, 20)
+    last = _create_grid_object("Skipped", (8, 0, 0), 20, 20)
+    _select_only(mover)
+    with _temporary_budget(100), patch.object(
+            snap_points, "_local_coords", wraps=snap_points._local_coords) as read:
+        build = detector.build_spatial_tree(ctx)
+    assert read.call_count == 1, read.call_count
+    assert build.point_count == 99 and build.source_vertex_count == 81
+    assert build.partial_objects == [first.name] and build.bounds_objects == [second.name]
+    assert build.skipped_objects == [last.name] and not build.large_mesh_limit
+    assert np.allclose(build.coords[-9:], snap_points._proxy_coords(second))
+
+    # With no bulk scan, trust Blender's bounds and discard any non-finite corners.
+    original = snap_points._proxy_coords
+
+    def invalid_corner(source, local=None):
+        proxy = original(source, local)
+        if source.name == second.name:
+            proxy[0] = np.nan
+        return proxy
+
+    with _temporary_budget(100), patch.object(snap_points, "_proxy_coords", invalid_corner):
+        build = detector.build_spatial_tree(ctx)
+    assert np.isfinite(build.coords).all() and build.point_count == 98
+
+
+def case_teaser_output():
+    import importlib.util
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    path = Path(__file__).with_name("record_teaser.py")
+    spec = importlib.util.spec_from_file_location("record_teaser", path)
+    teaser = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {"snaxis": snaxis}):
+        spec.loader.exec_module(teaser)
+    with TemporaryDirectory() as tmp:
+        keep = {"top_design.png", "frame_reference.png", "bottom_0001.jpg", "top_001.png"}
+        for name in keep | {"top_0001.png", "bottom_0012.png"}:
+            (Path(tmp) / name).touch()
+        teaser._prepare_output(tmp)
+        assert set(os.listdir(tmp)) == keep
+
+
 CASES = {
+    "locked_shape_key": case_locked_shape_key,
+    "edit_shape_key_targets": case_edit_shape_key_targets,
+    "dense_edit_center": case_dense_edit_center,
+    "unselected_active": case_unselected_active,
+    "ranking_across_boundary": case_ranking_across_boundary,
+    "special_parent_translation": case_special_parent_translation,
+    "bounds_skip_bulk_read": case_bounds_skip_bulk_read,
+    "teaser_output": case_teaser_output,
     "scene_props": case_scene_properties_registered,
     "scope_self": case_scope_self,
     "scope_selected": case_scope_selected,

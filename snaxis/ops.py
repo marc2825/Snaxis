@@ -18,7 +18,7 @@ from mathutils import Vector
 
 from . import detector, drawing, hud
 from .i18n import rpt, tip
-from .movement import (EditMoveTooLarge, constrained_drag, gather_movers,
+from .movement import (EditMoveTooLarge, ShapeKeyLocked, constrained_drag, gather_movers,
                        has_moving_ancestor, pivot_objects, restore_movers)
 from .prefs import get_addon_prefs
 from .utils import (
@@ -402,7 +402,7 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
         if obj is None:
             return _poll_fail(cls, "Needs an active object")
         if context.mode == "OBJECT":
-            return (bool(context.selected_editable_objects) or obj in context.editable_objects
+            return (bool(context.selected_editable_objects)
                     or _poll_fail(cls, "Nothing selected to move"))
         if context.mode == "EDIT_MESH" and obj.type == "MESH":
             return True
@@ -533,6 +533,8 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
     def _report_failure(self, exc, unexpected_level="WARNING"):
         if isinstance(exc, EditMoveTooLarge):
             self.report({"WARNING"}, rpt(_EDIT_LIMIT_ERROR))
+        elif isinstance(exc, ShapeKeyLocked):
+            self.report({"WARNING"}, rpt("The selected vertices are on locked shape keys"))
         elif isinstance(exc, MemoryError):
             self.report({"WARNING"}, rpt(_MOVE_MEMORY_ERROR))
         else:
@@ -961,13 +963,16 @@ class SNAXIS_OT_modal_move(bpy.types.Operator):
     def _apply_movement(self, context, delta) -> Vector:
         """Move the selection and return the resulting world-space pivot."""
         if self._is_edit:
-            total = Vector()
+            dx = dy = dz = 0.0
             count = 0
             for mover in self._movers:
                 num_verts = len(mover.init_cos)
-                total += mover.apply(delta) * num_verts
+                x, y, z = mover.apply(delta)
+                dx += x * num_verts
+                dy += y * num_verts
+                dz += z * num_verts
                 count += num_verts
-            return self._start_world + total / count
+            return self._start_world + Vector((dx / count, dy / count, dz / count))
 
         for mover in self._movers:
             mover.apply(delta)

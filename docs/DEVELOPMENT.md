@@ -35,6 +35,8 @@ Case names are the keys of `CASES` in the runner. It exits with status 1 if any 
 
 `--module NAME` runs the cases against the add-on Blender already has enabled under that name instead of the source folder; CI uses it for the installed extension (see [Extension](#extension)).
 
+The headless tests also check zero-scale children with bone, relative bone and vertex parents, shape key locks and targets, and the actual center of a 102,400-vertex selection. After the first over-budget mesh, non-edit meshes with more than nine vertices use Blender's evaluated bounds directly. Only finite corners and origins are kept, even if no individual vertex is usable. Edit meshes still filter their vertices before computing bounds.
+
 The Child Of test measures Blender's evaluated world translation along each location axis. Blender 4.0.2, 4.2.23, 5.2.4, and 5.3.1 agree with Snaxis on reachable deltas with reflected target and inverse matrices, shear in the inverse, partial channels, all rotation modes, and influences 0, 0.5, and 1. [#54](https://github.com/marc2825/Snaxis/issues/54)
 
 Pass `--python-exit-code 1` to every Blender that runs a test script (CI does): without it, an exception the script does not catch, such as the add-on failing to register, ends Blender with exit code 0 and the run looks green.
@@ -128,9 +130,9 @@ blender --command extension validate dist/snaxis-vX.Y.Z-extension.zip
 export BLENDER_USER_RESOURCES=/tmp/bl BLENDER_USER_SCRIPTS=/tmp/bl/scripts \
        BLENDER_USER_CONFIG=/tmp/bl/config BLENDER_USER_EXTENSIONS=/tmp/bl/extensions
 blender --background --factory-startup --python-exit-code 1 --python tests/extension_install_test.py -- \
-  --phase install dist/snaxis-vX.Y.Z-extension.zip dist/snaxis-vX.Y.Z.zip
+  --phase install dist/snaxis-vX.Y.Z-extension.zip
 blender --background --python-exit-code 1 --python tests/extension_install_test.py -- \
-  --phase reload dist/snaxis-vX.Y.Z-extension.zip dist/snaxis-vX.Y.Z.zip
+  --phase reload dist/snaxis-vX.Y.Z-extension.zip
 blender --background --python-exit-code 1 --python tests/headless_test_runner.py -- \
   --module bl_ext.user_default.snaxis
 ```

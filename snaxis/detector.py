@@ -30,7 +30,7 @@ from .utils import (
     world_to_screen,
 )
 
-# Candidates within this many px of each other tie; the nearer in 3D wins.
+# Candidates up to this many pixels beyond the minimum screen distance tie.
 SCREEN_TIE_PX = 2.0
 # Max candidates returned.
 MAX_RESULTS = 16
@@ -226,7 +226,11 @@ def _rank(screen_dist, tie_break, last=None):
 
     *last* breaks remaining ties, so the gathering order does not matter.
     """
-    keys = (tie_break, np.floor(screen_dist / SCREEN_TIE_PX))
+    if not len(screen_dist):
+        return np.empty(0, dtype=np.intp)
+    tied = screen_dist <= screen_dist.min() + SCREEN_TIE_PX
+    primary = np.where(tied, 0.0, screen_dist)
+    keys = (tie_break, primary)
     return np.lexsort(keys if last is None else (last,) + keys)
 
 

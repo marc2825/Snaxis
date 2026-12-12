@@ -32,6 +32,7 @@ Then make the GIF (the two views stacked, 12.5 fps, 1384 px wide):
 
 import math
 import os
+import re
 import sys
 import traceback
 
@@ -250,13 +251,19 @@ def _frames(out):
     yield from hold(14)
 
 
+def _prepare_output(out):
+    os.makedirs(out, exist_ok=True)
+    with os.scandir(out) as entries:
+        for entry in entries:
+            if (re.fullmatch(r"(?:top|bottom)_[0-9]{4}\.png", entry.name)
+                    and entry.is_file(follow_symlinks=False)):
+                os.remove(entry.path)
+
+
 def main():
     out, language = _args()
     if out is not None:
-        os.makedirs(out, exist_ok=True)
-        for name in os.listdir(out):
-            if name.endswith(".png") and name.startswith(("top_", "bottom_", "frame_")):
-                os.remove(os.path.join(out, name))
+        _prepare_output(out)
     if not hasattr(bpy.types.Scene, "snaxis_target_scope"):
         snaxis.register()
     if language:

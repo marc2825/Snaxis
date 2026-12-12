@@ -82,7 +82,7 @@ Colors come from the theme and the Guide / Snap colors; sizes follow the interfa
 
 | Mode | What moves | What snaps |
 |---|---|---|
-| Object Mode | All selected objects (only the active one when Snap To is Selected Objects) | The active object's origin |
+| Object Mode | Selected editable objects (only the selected active object when Snap To is Selected Objects) | The active object's origin if it moves, otherwise the average of the moving origins |
 | Edit Mode | Selected vertices of the meshes being edited | The center of the selected vertices |
 
 After confirming, correct the move numerically with **Offset** in the **Adjust Last Operation** panel.
@@ -157,7 +157,7 @@ Snap Point Limit caps the total number of snap points. Objects in view come firs
 
 1. Objects that fit in the limit register their eligible vertices. Very large meshes have a separate limit described below.
 2. The object that crosses the limit registers its bounding-box corners and origin (9 points) plus a random sample of its vertices.
-3. Objects farther away register only their corners and origin; up to a tenth of the limit is kept for them.
+3. Up to a tenth of the limit is reserved for farther objects. Meshes with up to nine eligible vertices use those vertices if they fit. Others contribute their corners and origin. Edit mesh bounds exclude moving and hidden vertices.
 4. Objects after the limit is used up are left out.
 
 After a move that hit the limit, the panel shows "Snap point limit reached" with how many objects were simplified (sampled or reduced to their box) and left out. During the move, the lower left of the viewport says so.
@@ -170,7 +170,7 @@ Snaxis reads the evaluated mesh Blender already provides and keeps search indexe
 
 A vertex is a candidate when it lies within the snap distance of the moving point projected on screen. The mouse cursor position is not used. Every vertex that qualifies is checked, so crowded geometry does not hide candidates.
 
-Among several candidates, the one closest on screen wins; candidates overlapping within 2 pixels on screen are decided by which is closer to the moving point in 3D. The choice does not depend on the scene scale or zoom.
+Candidates whose screen distance is within 2 pixels of the minimum tie. The candidate closest to the moving point in 3D wins that tie. For example, if the minimum is 1.9 pixels, candidates up to 3.9 pixels away qualify. The remaining candidates follow in order of screen distance.
 
 The moving point is:
 
@@ -197,7 +197,10 @@ In measurements the Screen-space Grid was faster in almost every case: with 100,
 - Orbiting, panning, or zooming during a move does not make the selection jump.
 - Axis and plane constraints follow the mouse projection. Near an edge-on view Snaxis reduces the response so small cursor motions stay manageable.
 - Guides appear in views of the same scene where moving objects are visible, including Quad View and Local View. Finish the current Snaxis move before starting one in another window.
-- Snaxis moves the active shape key in Edit Mode. Use Blender's standard transform to insert keys with Auto Keying in Object Mode.
+- Edit Mode uses the active shape key's coordinates for snapping. Vertices on locked keys are excluded from the move and its center. If all selected vertices are locked, the move stops.
+- Bone and vertex parenting allow movement along axes where the child's own scale is zero. For three-vertex parenting with zero scale, the parent triangle must be identifiable on the evaluated mesh. Modifiers that change vertex indices can affect the result.
+- With Child Of in non-world spaces or targeting a vertex group, the evaluated transform may lose a direction when the child's own scale is zero.
+- Use Blender's standard transform to insert keys with Auto Keying in Object Mode.
 
 ### Blender transform options
 

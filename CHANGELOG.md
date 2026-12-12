@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Respect shape key locks and use the active shape's vertex positions for snapping. Keep the center of large Edit Mode selections accurate. (#59, #60, #61)
+- Require a selected editable object to move in Object Mode and keep Same Mesh empty there. (#62, #63)
+- Resolve screen distance ties within two pixels of the closest candidate, including ties across a pixel boundary. (#56)
+- Allow zero-scale children to move with bone and mesh vertex parenting. (#57)
+- Keep manual release runs from publishing and limit demo cleanup to numbered output frames. (#64, #65)
+
+### Performance
+
+- Skip bulk vertex reads for meshes represented only by their bounding box and origin after the snap point limit is reached. (#58)
+
 ## [3.0.3] - 2026-12-10
 
 ### Fixed
