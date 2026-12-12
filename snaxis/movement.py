@@ -23,6 +23,10 @@ class EditMoveTooLarge(Exception):
     """Too many selected vertices for one Edit Mode move."""
 
 
+class ShapeKeyLocked(Exception):
+    """All selected vertices belong to locked shape keys."""
+
+
 class _ObjectMover:
     """Translates one object; `location` lives in its parent space."""
 
@@ -101,18 +105,28 @@ class _EditMover:
     def _write(self, delta_local: Vector, restoring=False):
         if not self.bm.is_valid or self.obj.data != self.mesh:
             raise ReferenceError("The mesh being moved is no longer in Edit Mode")
+        dx = dy = dz = 0.0
         for vert, orig in self.init_cos.values():
             if vert.is_valid:
-                vert.co = orig + delta_local
+                if restoring:
+                    vert.co = orig
+                    continue
+                co = orig + delta_local
+                vert.co = co
+                # Account for rounding when adding a small offset to a large coordinate.
+                dx += co.x - orig.x
+                dy += co.y - orig.y
+                dz += co.z - orig.z
             elif not restoring:
                 raise ReferenceError("A selected vertex was removed during the move")
         self._update_normals()
         bmesh.update_edit_mesh(self.mesh, loop_triangles=True, destructive=False)
+        if not restoring:
+            n = len(self.init_cos)
+            return self.to_world @ Vector((dx / n, dy / n, dz / n))
 
     def apply(self, delta_world: Vector) -> Vector:
-        delta_local = self.to_local @ delta_world
-        self._write(delta_local)
-        return self.to_world @ delta_local
+        return self._write(self.to_local @ delta_world)
 
     def restore(self):
         self._write(Vector((0.0, 0.0, 0.0)), restoring=True)
@@ -148,7 +162,7 @@ def has_moving_ancestor(obj, moving_ptrs) -> bool:
 def gather_movers(context, scope=None):
     """``(pivot_world, movers)`` for the current selection; no movers if nothing moves.
 
-    Object Mode: the selected editable objects (or the active one), minus children of
+    Object Mode: the selected editable objects, minus children of
     moving parents.  With Snap To = Selected Objects only the active object moves.
     Pivot: the active object's origin if it moves, else the median origin.
     *scope* overrides the scene's Snap To (used by redo).
@@ -160,9 +174,16 @@ def gather_movers(context, scope=None):
 
     if context.mode == "EDIT_MESH":
         movers = []
-        world_sum = Vector((0.0, 0.0, 0.0))
+        # Accumulate in double precision. A mathutils.Vector rounds after every addition.
+        sx = sy = sz = 0.0
         count = 0
-        objects = _edit_mode_objects(context)
+        objects = []
+        locked_selection = False
+        for obj in _edit_mode_objects(context):
+            if getattr(obj.active_shape_key, "lock_shape", False):
+                locked_selection |= obj.data.total_vert_sel > 0
+            else:
+                objects.append(obj)
         if sum(obj.data.total_vert_sel for obj in objects) > _MAX_EDIT_MOVE_VERTICES:
             # Check the visible selection before allocating the move snapshot.
             selected = (vert for obj in objects for vert in bmesh.from_edit_mesh(obj.data).verts
@@ -182,21 +203,22 @@ def gather_movers(context, scope=None):
                 continue
             mw = obj.matrix_world
             for _, co in sel.values():
-                world_sum += mw @ co
+                x, y, z = mw @ co
+                sx += x
+                sy += y
+                sz += z
             count += len(sel)
             movers.append(_EditMover(obj, bm, sel))
-        pivot = world_sum / count if count else Vector((0.0, 0.0, 0.0))
+        if not count and locked_selection:
+            raise ShapeKeyLocked
+        pivot = Vector((sx / count, sy / count, sz / count)) if count else Vector()
         return pivot, movers
 
     selected = list(context.selected_editable_objects)
     if not scope:
         scope = getattr(context.scene, "snaxis_target_scope", None)
-    snaps_to_selection = scope == "SELECTED"
-    active_editable = active is not None and active in list(context.editable_objects)
-    if active_editable and (snaps_to_selection or not selected):
-        selected = [active]
-    elif snaps_to_selection:
-        selected = []
+    if scope == "SELECTED":
+        selected = [active] if active in selected else []
     moving_ptrs = {obj.as_pointer() for obj in selected}
     roots = [obj for obj in selected if not has_moving_ancestor(obj, moving_ptrs)]
     movers = [_ObjectMover(obj) for obj in roots]

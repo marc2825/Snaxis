@@ -109,13 +109,7 @@ def _collect_scope_objects(context, active_obj):
     scope = scene.snaxis_target_scope
 
     if scope == "SELF":
-        # Edit Mode: all edited meshes.  Object Mode: the active object.
-        edited = _edited_meshes(context, active_obj)
-        if edited:
-            return edited
-        if active_obj and active_obj.type == "MESH":
-            return [active_obj]
-        return []
+        return _edited_meshes(context, active_obj)
 
     if scope == "SELECTED":
         found = [obj for obj in context.selected_objects if obj.type == "MESH"]
@@ -159,6 +153,10 @@ def _sync_edit_meshes(objects):
 
 def _local_coords(mesh) -> np.ndarray:
     """Object-space vertex coordinates of *mesh* as an (N, 3) float32 array."""
+    if mesh.is_editmode and mesh.shape_keys is not None:
+        # Flushing a non-Basis key still leaves mesh.vertices at the Basis positions.
+        verts = bmesh.from_edit_mesh(mesh).verts
+        return np.fromiter((v.co[:] for v in verts), dtype=(np.float32, 3), count=len(verts))
     count = len(mesh.vertices)
     buf = np.empty(count * 3, dtype=np.float32)
     mesh.vertices.foreach_get("co", buf)
@@ -414,8 +412,11 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             skipped_objects.append(obj.name)
             continue
         filtered = False
-        if large:
-            large_mesh_limit = True
+        # Once the first object overflows, larger targets only contribute bounds.
+        # Keep filtering edit meshes and reading tiny meshes that may still fit.
+        use_bounds = large or (over_budget and not use_edit_mesh and count > PROXY_POINTS)
+        if use_bounds:
+            large_mesh_limit |= large
             proxy = _proxy_coords(source)
             proxy = proxy[np.isfinite(proxy).all(axis=1)]
             local = None
@@ -436,18 +437,17 @@ def collect_snap_points(context, active_obj, moving_verts, exclude_objects, view
             if filtered:
                 local = local[keep]
                 count = len(local)
-        if not large and not count:
-            continue
+            if not count:
+                continue
         obj_names.append(obj.name)
 
-        fits = not large and count <= remaining and (not over_budget or count <= PROXY_POINTS)
-        if fits:
+        if not use_bounds and count <= remaining and (not over_budget or count <= PROXY_POINTS):
             add(_to_world(local, source.matrix_world), False)
             remaining -= count
             total_verts += count
             continue
 
-        if not large:
+        if not use_bounds:
             proxy = _proxy_coords(source, local if use_edit_mesh or filtered else None)
             proxy = proxy[np.isfinite(proxy).all(axis=1)]
         # For a large mesh, count is already its (bounded) sample size.

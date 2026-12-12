@@ -147,19 +147,64 @@ def _child_of_translation(obj, constraint) -> "Matrix | None":
     return (1.0 - influence) * identity + influence * transform
 
 
+def _triangle_parent_rotation(obj) -> "Matrix | None":
+    """Orientation of a three-vertex parent, in the parent mesh's local space."""
+    import bpy
+
+    parent = obj.parent.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    if parent.type != "MESH":
+        return None
+    vertices = parent.data.vertices
+    if max(obj.parent_vertices) >= len(vertices):
+        return None
+    a, b, c = (vertices[i].co for i in obj.parent_vertices)
+    x = (b - a).normalized()
+    z = x.cross(c - a).normalized()
+    if not z.length_squared:
+        return None
+    return Matrix((x, z.cross(x), z)).transposed()
+
+
+def _parent_translation(obj) -> "Matrix | None":
+    """Map location deltas without using the child's own rotation or scale."""
+    parent = obj.parent
+    if parent is None:
+        return Matrix.Identity(3)
+    inverse = obj.matrix_parent_inverse.to_3x3()
+    if obj.parent_type == "VERTEX":
+        # One vertex supplies only a world-space origin.
+        return inverse
+    transform = parent.matrix_world.to_3x3()
+    if obj.parent_type == "BONE":
+        bone = parent.pose.bones.get(obj.parent_bone) if parent.pose else None
+        if bone is not None:
+            pose = bone.matrix_channel if bone.bone.use_relative_parent else bone.matrix
+            transform = transform @ pose.to_3x3()
+    elif obj.parent_type == "VERTEX_3":
+        # Preserve Blender's evaluated orientation (including remapped vertex indices)
+        # whenever the child's basis still contains all three directions.
+        if obj.matrix_basis.to_3x3().determinant() != 0.0:
+            return None
+        rotation = _triangle_parent_rotation(obj)
+        if rotation is None:
+            return None
+        transform = transform @ rotation
+    elif obj.parent_type != "OBJECT":
+        return None
+    return transform @ inverse
+
+
 def world_to_location_matrix(obj) -> Matrix:
     """Map a world delta to a delta of ``obj.location`` in its parent space."""
-    if obj.parent is not None and obj.parent_type != "OBJECT":
-        # Bone / vertex parent: use the evaluated matrix.
-        return obj.matrix_basis.to_3x3() @ world_to_local_matrix(obj.matrix_world.to_3x3())
 
     constraints = [constraint for constraint in obj.constraints
                    if constraint.type == "CHILD_OF" and constraint.target is not None
                    and constraint.is_valid and not constraint.mute and constraint.influence > 0]
     if obj.parent is None and not constraints:
         return Matrix.Identity(3)
-    local_to_world = (Matrix.Identity(3) if obj.parent is None else
-                      (obj.parent.matrix_world @ obj.matrix_parent_inverse).to_3x3())
+    local_to_world = _parent_translation(obj)
+    if local_to_world is None:
+        return obj.matrix_basis.to_3x3() @ world_to_local_matrix(obj.matrix_world.to_3x3())
     for constraint in constraints:
         transform = _child_of_translation(obj, constraint)
         if transform is None:

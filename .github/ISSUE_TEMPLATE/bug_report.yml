@@ -16,7 +16,7 @@ body:
     id: addon_version
     attributes:
       label: Addon version
-      placeholder: "3.0.3"
+      placeholder: "3.0.4"
     validations:
       required: true
 

@@ -31,6 +31,7 @@ MESSAGES = {
     "Works in Object Mode and mesh Edit Mode": "オブジェクトモードとメッシュの編集モードで使えます",
     "Nothing selected to move": "動かすものが選択されていません",
     "Select at least one vertex": "頂点を 1 つ以上選択してください",
+    "The selected vertices are on locked shape keys": "選択頂点のシェイプキーがロックされています",
     "Move with Guides needs a 3D Viewport": "3D ビューポートの中で使ってください",
     "Move with Guides stopped because of an internal error (see the system console)":
         "内部エラーのため移動を中止しました（詳細はシステムコンソールにあります）",
