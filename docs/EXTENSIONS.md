@@ -2,17 +2,20 @@
 
 What goes to [extensions.blender.org](https://extensions.blender.org/) for Snaxis (formerly Smart Clipping), checked against the platform's rules, and how to submit it. Work tracked in [#38](https://github.com/marc2825/Snaxis/issues/38).
 
-**Status: in review.** 2.2.0 was submitted; the review asked for the changes in [Review feedback](#review-feedback), made in 2.3.0. Do not describe Snaxis as available on the platform until the listing is approved.
+**Resubmission candidate** — [Snaxis 3.0.4](https://github.com/marc2825/Snaxis/releases/tag/v3.0.4) is available on GitHub. The [review feedback](#review-feedback) on the 2.2.0 submission was addressed in 2.3.0. Those changes are included in 3.0.4.
+
+Check the existing submission for its current review status before uploading. Announce availability on Blender Extensions only after the listing is approved.
 
 ## Package
 
-Upload `snaxis-vX.Y.Z-extension.zip` from the GitHub release (the same file `python scripts/package_addon.py` builds; check it against the `.sha256` next to it). The site reads these from its `blender_manifest.toml`; to change them, change the manifest and upload a new version:
+Use [`snaxis-v3.0.4-extension.zip`](https://github.com/marc2825/Snaxis/releases/download/v3.0.4/snaxis-v3.0.4-extension.zip) and verify it against the [published SHA-256 checksum](https://github.com/marc2825/Snaxis/releases/download/v3.0.4/snaxis-v3.0.4-extension.sha256). The site reads the package details from `blender_manifest.toml`.
 
 | Field | Value |
 |---|---|
 | Name | Snaxis |
 | Id | `snaxis` (permanent once listed) |
-| Tagline | Smart guides that snap moves to nearby vertices |
+| Version | 3.0.4 |
+| Tagline | Smart guides for vertex snapping and per-axis alignment |
 | Type | Add-on |
 | Tags | 3D View, Modeling, Mesh |
 | Blender | 4.2.0 and later (4.0 / 4.1: the legacy ZIP on GitHub) |
@@ -33,8 +36,9 @@ Snaxis (formerly Smart Clipping) shows guide lines to nearby vertices while you 
 - **Snap to vertices**: when the moving point comes within reach of a vertex, a guide line appears and the point lands exactly on it.
 - **Line up one coordinate**: match only X, Y or Z to a nearby vertex (`A` while moving switches off → X → Y → Z).
 - **Axis and plane constraints**: `X` / `Y` / `Z` (with `Shift` for a plane), as in Blender's own move. A snap point the constrained move cannot reach is labeled "Projected" with the remaining distance.
-- **Object Mode and Edit Mode**: moves the selected objects (the active object's origin snaps) or the selected vertices (their median snaps).
-- **Choose what to snap to**: the same mesh, selected objects, everything visible, or a collection (`S` while moving).
+- **Object Mode** moves selected editable objects. With Snap To set to Selected Objects, only the selected active object moves. Snapping uses the active object's origin if it moves, or the average of the moving origins otherwise.
+- **Edit Mode** snaps the center of the selected vertices. Vertices on locked shape keys stay in place and do not count toward the center.
+- **Choose what to snap to**: the same mesh in Edit Mode, selected objects, everything visible, or a collection (`S` while moving).
 - **Change the snap distance while moving**: `PageUp` / `PageDown` or `Alt` + wheel make the range (the dashed ring) larger or smaller. It grows with the interface scale on HiDPI screens.
 - **Snap Behavior**: Snap Exactly (default) or Gradual Pull.
 - Interface in English and Japanese.
@@ -50,13 +54,38 @@ Settings: Sidebar (`N`) > Tool > Snaxis, and the add-on preferences.
 ### Good to know
 
 - The shortcut is `Shift+F` in the 3D Viewport, a key Blender leaves free there; change or turn it off in the add-on preferences.
+- In Edit Mode, Snaxis leaves unselected vertices on the opposite side in place. Use Blender's `G` with Mesh Symmetry enabled to move both sides symmetrically.
 - Snap points are mesh vertices, with modifiers. In very large scenes their number is capped (Snap Point Limit, 50,000 by default): distant objects are thinned out and the panel says so.
 - Disable any copy installed from GitHub before enabling a copy from Blender Extensions. Reapply the add-on preferences and check the shortcut after switching repositories or ZIP formats.
 
 Documentation, source code and issue tracker: https://github.com/marc2825/Snaxis
 ```
 
-**Version notes** (if the upload form asks for them). 2.2.0 was the first version submitted (2.1.1 was prepared but not uploaded); later ones are uploaded as new versions of the same extension.
+## Version notes
+
+### 3.0.4
+
+Use this draft for the resubmission. It covers the user-facing changes since 3.0.0.
+
+```markdown
+**What's new in 3.0.4**
+
+- Snaxis respects shape key locks and snaps to the shape you are editing.
+- Large vertex selections snap more accurately. When targets are within 2 pixels of the shortest screen distance, Snaxis picks the one closest in 3D.
+- Object Mode moves only selected editable objects. Same Mesh offers targets only in Edit Mode.
+- Children with bone or mesh vertex parents can move along axes where their own scale is zero.
+- Snaxis skips unnecessary vertex reads once it reaches the snap point limit, reducing delays in large scenes.
+
+**Other changes since 3.0.0**
+
+- 3.0.3 keeps moves continuous while you orbit or pan. It fixes missed Ctrl releases and duplicate snap targets, and keeps hidden vertices out of the move.
+- 3.0.2 keeps stationary targets available in Edit Mode and updates normals faster when you move a small selection.
+- 3.0.1 improves axis and plane tracking, updates face normals as you move vertices, and excludes snap targets that move with the selection.
+```
+
+### Earlier versions
+
+The first submission was 2.2.0. Version 2.1.1 was prepared but never uploaded.
 
 For 2.2.0 (the first submission):
 
@@ -83,7 +112,7 @@ For 3.0.0:
 
 ## Media
 
-In [assets/listing/](../assets/listing/), made from the actual interface of Blender 5.3.0 with this version (`tests/record_teaser.py`; the images are not part of the extension package):
+In [assets/listing/](../assets/listing/), captured in Blender 5.3.0 (`tests/record_teaser.py`; the images are not part of the extension package):
 
 | File | Size | Use |
 |---|---|---|
@@ -147,12 +176,9 @@ On the 2.2.0 submission (all done in 2.3.0):
 
 ## Submitting (the owner)
 
-1. Push the `vX.Y.Z` tag of the version to upload (or have it pushed) so the release workflow publishes both ZIPs; it runs the UI tests on the source and on the installed extension first. (2.2.0 was submitted, and 2.3.0 answers the review.)
-2. Download `snaxis-vX.Y.Z-extension.zip` and its `.sha256` from the release and check the checksum (`sha256sum -c snaxis-vX.Y.Z-extension.sha256`, or `Get-FileHash` on Windows).
-3. Optionally drag the ZIP into Blender 4.2 or later and try a move once.
-4. Sign in at https://extensions.blender.org/ with your Blender ID (create one at https://id.blender.org/ if needed). The account should be the one that will maintain the listing (guideline: the uploader is the owner / maintainer).
-5. First version: open https://extensions.blender.org/submit/ and upload the ZIP. Later versions: upload the ZIP as a new version on the extension's page, with its [version notes](#listing-text). The site reads the name, tagline, version, tags, license and website from the manifest.
-6. On the draft page, paste the [listing text](#listing-text), add the [media](#media) (icon, featured image, screenshots, optionally the video), and set the support / issue link to https://github.com/marc2825/Snaxis/issues if asked.
-7. Submit for review. The extension shows as "Awaiting Review" in the [approval queue](https://extensions.blender.org/approval-queue/); moderators comment there.
-8. If they ask for changes ("Awaiting Changes"): fix them here, release a new version the same way (2.3.0 for the review of 2.2.0), upload that ZIP as a new version of the same extension, and answer in the review thread.
-9. After approval: update the README's installation steps to point to the platform (Get Extensions), then announce it.
+1. Sign in to [Blender Extensions](https://extensions.blender.org/) with the maintainer's Blender ID. Open the existing Snaxis submission and check the latest review comments and uploaded version.
+2. Download the [3.0.4 extension ZIP and checksum](#package). Run `sha256sum -c snaxis-v3.0.4-extension.sha256` or compare the output of `Get-FileHash .\snaxis-v3.0.4-extension.zip -Algorithm SHA256` on Windows with the published checksum.
+3. If the latest upload is older than 3.0.4, add the ZIP as a new version of the same extension. Use the [version notes](#version-notes) if requested.
+4. Check the [listing text](#listing-text), [media](#media) and [issue tracker link](https://github.com/marc2825/Snaxis/issues). In the review thread, explain how the [three requests](#review-feedback) were addressed.
+5. Submit for review and follow the [approval queue](https://extensions.blender.org/approval-queue/). If further code changes are requested, [release a new version](DEVELOPMENT.md#releasing) before uploading the replacement ZIP.
+6. Once approved, update the README installation steps to include Get Extensions and announce the listing.

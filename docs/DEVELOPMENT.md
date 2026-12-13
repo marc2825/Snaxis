@@ -249,10 +249,12 @@ What was checked for the latest release, and what was not. Update it with each r
 
 On Windows with Blender 5.3.1, the source and installed extension each passed 84 headless tests. The installed extension passed all 140 UI checks in Japanese with the grid and all 140 in English with the KD-tree. All 48 packaging checks passed. Both ZIP formats passed installation and upgrade tests from 2.3.1, including a restart. macOS was not tested.
 
+With X symmetry enabled in Edit Mode, a simulated `G` move mirrored the selected vertex's displacement on the opposite side. With `Shift+F`, the unselected counterpart stayed in place. See the [Mesh Symmetry proposal](ROADMAP.md#mesh-symmetry-in-edit-mode) for the cases to consider.
+
 **3.0.2** (2026-12-06)
 
 - On Windows with Blender 5.3.0, the headless tests cover exact-fit and exceeded point budgets, stationary transform-only references in Edit Mode, and geometry dependencies through parenting, a constraint, a driver, a modifier, and Geometry Nodes. The normal tests compare face and vertex normals and tessellation on a nonplanar concave n-gon with Blender's translation and the full BMesh update.
-- The Blender translate operator and Snaxis were compared with all four transform options in the [user guide](details.en.md#blender-transform-options). Auto Merge left one vertex with Blender and two with Snaxis. Affect Only Parents kept the child at X=2 with Blender and moved it to X=3 with Snaxis. Affect Only Origins left the mesh vertex at world X=2 with Blender and moved it to X=3 with Snaxis. With linear proportional editing, the neighboring vertex moved by 0.667 units with Blender and stayed in place with Snaxis.
+- The Blender translate operator and Snaxis were compared with four [transform options](details.en.md#blender-transform-options). Auto Merge left one vertex with Blender and two with Snaxis. Affect Only Parents kept the child at X=2 with Blender and moved it to X=3 with Snaxis. Affect Only Origins left the mesh vertex at world X=2 with Blender and moved it to X=3 with Snaxis. With linear proportional editing, the neighboring vertex moved by 0.667 units with Blender and stayed in place with Snaxis.
 - macOS was not tested.
 
 **3.0.1** (2026-12-05)

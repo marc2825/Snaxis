@@ -209,6 +209,7 @@ Snaxis applies its own move when any of these Blender options are enabled. Use B
 | Blender option | Snaxis behavior |
 |---|---|
 | Auto Merge | Coincident vertices remain separate when a move is confirmed. |
+| Mesh Symmetry (X, Y, Z) | In Edit Mode, unselected vertices on the opposite side stay in place. If you select both sides, both move in the same direction. Use `G` for a mirrored move. |
 | Affect Only Parents | Children follow their moving parents as usual. |
 | Affect Only Origins | The object's geometry moves along with its origin. |
 | Proportional Editing | The move applies no falloff to unselected elements. |
