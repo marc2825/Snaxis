@@ -25,13 +25,13 @@
 
 ## インストールと使い方
 
-**2.x から更新する場合**、3.0.0 の従来形式は別アドオンとして入るため、旧版を無効にしてから新版を有効にしてください。ショートカットと、既存の `.blend` に保存した Snaxis の設定は確認し直してください。[更新手順](docs/details.md#2x-からの更新)
-
 1. [Releases](https://github.com/marc2825/Snaxis/releases/latest) から、お使いの Blender に合う ZIP をダウンロードします（展開は不要です）。
    - Blender 4.2 以降: `snaxis-vX.Y.Z-extension.zip`（エクステンション）
    - Blender 4.0 / 4.1: `snaxis-vX.Y.Z.zip`（従来形式のアドオン）
 2. **Preferences → Add-ons → Install from Disk**（4.1 以前は **Install**）から ZIP ファイルを選択し、有効化します。
 3. オブジェクトまたは頂点を選択して `Shift+F` を押し、マウスで移動します。左クリックで確定、右クリックでキャンセルします。
+
+> **[2.x からの更新](docs/details.md#2x-からの更新)** 旧版が別に残る場合は、新版を有効にする前に旧版を無効にしてください。ショートカットと既存の `.blend` の Snaxis 設定もご確認ください。
 
 ## 移動中のキー操作
 

@@ -25,13 +25,13 @@
 
 ## Installation and usage
 
-**Updating from 2.x.** The 3.0.0 legacy ZIP installs as a separate add-on. Disable the old copy before enabling the new one. Recheck your shortcut and the Snaxis settings in existing `.blend` files. See the [upgrade guide](docs/details.en.md#updating-from-2x).
-
 1. Download the ZIP for your Blender from [Releases](https://github.com/marc2825/Snaxis/releases/latest) (no need to unzip it):
    - Blender 4.2 or later: `snaxis-vX.Y.Z-extension.zip` (an extension)
    - Blender 4.0 / 4.1: `snaxis-vX.Y.Z.zip` (a legacy add-on)
 2. Choose the ZIP under **Preferences → Add-ons → Install from Disk** (**Install** on 4.1 and older) and enable it.
 3. Select an object or vertices, press `Shift+F` and move the mouse. Left click confirms, right click cancels.
+
+> **[Updating from 2.x?](docs/details.en.md#updating-from-2x)** Disable any separate 2.x copy before enabling 3.x. Recheck your shortcut and Snaxis settings in existing `.blend` files.
 
 ## Keys during a move
 
@@ -49,7 +49,7 @@ While a move runs, the status bar also shows these keys. Settings are in the sid
 
 ## Behavior and notes
 
-- **Shortcut**: `Shift+F` in the 3D Viewport, a key Blender leaves free there. You can change or turn off the key in the add-on preferences. Up to 2.2.0 it was `Shift+G`, in place of Select Grouped / Select Similar.
+- **Shortcut**: `Shift+F` in the 3D Viewport, a key Blender leaves free there. You can change or turn off the key in the add-on preferences. (Up to 2.2.0 it was `Shift+G`, in place of Select Grouped / Select Similar.)
 - **Reference point**: what snaps is the active object's origin in Object Mode, and the median of the selected vertices in Edit Mode.
 - **Extension and legacy add-on**: turn one off before enabling the other. When switching formats, set your add-on preferences in the new copy and check your shortcut. See [Extension or legacy add-on](docs/details.en.md#extension-or-legacy-add-on).
 - **Upgrading from v1.x**: right click now cancels, and snapping onto vertices automatically is the default. The gradual pull of v1.x is available as **Snap Behavior → Gradual Pull**. If you are upgrading from v1.1.x or earlier, remove the old version (module `src`) first.
