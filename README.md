@@ -16,6 +16,8 @@
 
 ![In Edit Mode a vertex is moved and snapped onto a vertex of another object, then slid along the X axis, lining its X coordinate up with nearby vertices and with vertices of its own mesh (top: perspective view, bottom: front view)](assets/teaser.gif)
 
+The `tests/` folder includes the [demo scene](tests/teaser.blend) and seven guided tests in [English](tests/Snaxis-Manual-3.0.4.en.blend) and [Japanese](tests/Snaxis-Manual-3.0.4.ja.blend), saved in Blender 5.3.
+
 ## Key features
 
 - **Snap to vertices**: when the moving element comes close to a nearby vertex, a guide line appears and it snaps to the exact position.
@@ -41,11 +43,25 @@
 | Right click / `Esc` | Cancel |
 | `Ctrl` (hold) | Turn snapping off temporarily |
 | `X` `Y` `Z` (with `Shift`: plane) | Constrain to an axis or a plane |
-| `A` | Switch the axis to align (off → X → Y → Z) |
-| `S` | Switch what to snap to |
+| `A` | Cycle through **Align Only** options (Off → X → Y → Z) |
+| `S` | Cycle through available **Snap To** targets |
 | `PageUp` / `PageDown` (or `Alt` + wheel) | Make the snap distance (the dashed ring) larger / smaller |
 
-While a move runs, the status bar also shows these keys. Settings are in the sidebar (`N`) > **Tool** tab > **Snaxis**. See the [guide](docs/details.en.md) for what the viewport shows and every setting.
+The status bar also shows these keys during a move.
+
+## Snap settings
+
+Open the sidebar (`N`) → **Tool** → **Snaxis**. (Expand **'Limits and Display'** for the last two settings.)
+
+| Setting | Default | What it does |
+|---|---|---|
+| Snap To (`S`) | Visible Objects | Choose a snap target from { Same Mesh \| Selected Objects \| Visible Objects \| Collection }. |
+| Align Only (`A`) | Off | Align to the nearest candidate coordinate on one axis { X \| Y \| Z }. **(This is closest to how PowerPoint’s [Smart Guides](https://support.microsoft.com/en-us/office/guides-for-arranging-things-on-a-slide-33854dfa-e0d1-43ff-8971-667b19512de3) work.)** |
+| Snap Distance | 30 px | Snapping starts when the **2D screen distance** from the moving point to a candidate is within this radius (the dashed ring). |
+| Snap Behavior | Snap Exactly | Snap immediately or use Gradual Pull for a stronger pull as you get closer. |
+| Snap Point Limit | 50,000 | Limit how many candidate points Snaxis collects when a move starts, including points outside the ring. |
+
+See the [guide](docs/details.en.md) for all settings and viewport indicators.
 
 ## Behavior and notes
 

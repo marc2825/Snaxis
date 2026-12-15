@@ -266,6 +266,10 @@ def main():
         _prepare_output(out)
     if not hasattr(bpy.types.Scene, "snaxis_target_scope"):
         snaxis.register()
+    # Registering the source alone leaves Snap Distance out of the sidebar.
+    # Give the recording process an in-memory preferences entry.
+    if not SCENE_ONLY and snaxis.__name__ not in bpy.context.preferences.addons:
+        bpy.context.preferences.addons.new().module = snaxis.__name__
     if language:
         view = bpy.context.preferences.view
         view.language = language
