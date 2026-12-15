@@ -21,7 +21,7 @@ The `tests/` folder includes the [demo scene](tests/teaser.blend) and seven guid
 ## Key features
 
 - **Snap to vertices**: when the moving element comes close to a nearby vertex, a guide line appears and it snaps to the exact position.
-- **Align a single axis**: line up only the X, Y or Z coordinate with nearby vertices.
+- **Align a single axis**: match the nearest coordinate among candidate vertices on just one axis (X, Y or Z).
 - **Works with axis and plane constraints**: as with Blender's own move, you can snap while constrained to an axis or a plane.
 - **Flexible targets**: works in both Object Mode and Edit Mode, and you can choose what to snap to (the same mesh / selected objects / everything visible / a collection). The interface is also available in Japanese.
 
@@ -41,7 +41,7 @@ The `tests/` folder includes the [demo scene](tests/teaser.blend) and seven guid
 |---|---|
 | Left click / `Enter` | Confirm |
 | Right click / `Esc` | Cancel |
-| `Ctrl` (hold) | Turn snapping off temporarily |
+| `Ctrl` (hold) | Temporarily disable snapping (Snap Exactly mode) / Snap exactly (Gradual Pull mode) |
 | `X` `Y` `Z` (with `Shift`: plane) | Constrain to an axis or a plane |
 | `A` | Cycle through **Align Only** options (Off → X → Y → Z) |
 | `S` | Cycle through available **Snap To** targets |
@@ -57,7 +57,7 @@ Open the sidebar (`N`) → **Tool** → **Snaxis**. (Expand **'Limits and Displa
 |---|---|---|
 | Snap To (`S`) | Visible Objects | Choose a snap target from { Same Mesh \| Selected Objects \| Visible Objects \| Collection }. |
 | Align Only (`A`) | Off | Align to the nearest candidate coordinate on one axis { X \| Y \| Z }. **(This is closest to how PowerPoint’s [Smart Guides](https://support.microsoft.com/en-us/office/guides-for-arranging-things-on-a-slide-33854dfa-e0d1-43ff-8971-667b19512de3) work.)** |
-| Snap Distance | 30 px | Snapping starts when the **2D screen distance** from the moving point to a candidate is within this radius (the dashed ring). |
+| Snap Distance | 30 px | Snapping starts when the **2D screen distance** from the moving point to a candidate snap position is within this radius (the dashed ring). |
 | Snap Behavior | Snap Exactly | Snap immediately or use Gradual Pull for a stronger pull as you get closer. |
 | Snap Point Limit | 50,000 | Limit how many candidate points Snaxis collects when a move starts, including points outside the ring. |
 
@@ -66,7 +66,7 @@ See the [guide](docs/details.en.md) for all settings and viewport indicators.
 ## Behavior and notes
 
 - **Shortcut**: `Shift+F` in the 3D Viewport, a key Blender leaves free there. You can change or turn off the key in the add-on preferences. (Up to 2.2.0 it was `Shift+G`, in place of Select Grouped / Select Similar.)
-- **Reference point**: what snaps is the active object's origin in Object Mode, and the median of the selected vertices in Edit Mode.
+- **Reference point**: what snaps is the active object's origin in Object Mode, and the average position of the selected vertices in Edit Mode.
 - **Extension and legacy add-on**: turn one off before enabling the other. When switching formats, set your add-on preferences in the new copy and check your shortcut. See [Extension or legacy add-on](docs/details.en.md#extension-or-legacy-add-on).
 - **Upgrading from v1.x**: right click now cancels, and snapping onto vertices automatically is the default. The gradual pull of v1.x is available as **Snap Behavior → Gradual Pull**. If you are upgrading from v1.1.x or earlier, remove the old version (module `src`) first.
 
