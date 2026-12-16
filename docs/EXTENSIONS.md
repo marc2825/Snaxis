@@ -1,10 +1,10 @@
-# Blender Extensions submission
+# Blender Extensions listing
 
-What goes to [extensions.blender.org](https://extensions.blender.org/) for Snaxis (formerly Smart Clipping), checked against the platform's rules, and how to submit it. Work tracked in [#38](https://github.com/marc2825/Snaxis/issues/38).
+What goes to [extensions.blender.org](https://extensions.blender.org/) for Snaxis (formerly Smart Clipping), checked against the platform's rules, and how to update the listing. Work tracked in [#38](https://github.com/marc2825/Snaxis/issues/38).
 
-**Resubmission candidate** — [Snaxis 3.0.4](https://github.com/marc2825/Snaxis/releases/tag/v3.0.4) is available on GitHub. The [review feedback](#review-feedback) on the 2.2.0 submission was addressed in 2.3.0. Those changes are included in 3.0.4.
+**Listed** — Snaxis passed review and is available on [Blender Extensions](https://extensions.blender.org/add-ons/snaxis/). The [review feedback](#review-feedback) on the 2.2.0 submission was addressed in 2.3.0.
 
-Check the existing submission for its current review status before uploading. Announce availability on Blender Extensions only after the listing is approved.
+The package details, listing text and version notes below were prepared for [Snaxis 3.0.4](https://github.com/marc2825/Snaxis/releases/tag/v3.0.4). Check the listing for the version it currently offers.
 
 ## Package
 
@@ -13,7 +13,7 @@ Use [`snaxis-v3.0.4-extension.zip`](https://github.com/marc2825/Snaxis/releases/
 | Field | Value |
 |---|---|
 | Name | Snaxis |
-| Id | `snaxis` (permanent once listed) |
+| Id | `snaxis` (permanent) |
 | Version | 3.0.4 |
 | Tagline | Smart guides for vertex snapping and per-axis alignment |
 | Type | Add-on |
@@ -65,7 +65,7 @@ Documentation, source code and issue tracker: https://github.com/marc2825/Snaxis
 
 ### 3.0.4
 
-Use this draft for the resubmission. It covers the user-facing changes since 3.0.0.
+These notes cover the user-facing changes since 3.0.0.
 
 ```markdown
 **What's new in 3.0.4**
@@ -174,11 +174,11 @@ On the 2.2.0 submission (all done in 2.3.0):
 | "Remove 'other copy' checks, just register the add-on normally." | `register()` no longer looks for another installed copy; the docs ask users to turn one off before enabling the other |
 | "Remove load handler and timer for 'legacy' versioning, this is the first version published on the platform, do not handle any older versions automatically." | The pre-1.2 scene property migration, its `load_post` handler and timer are removed, and with them the legacy add-on's clean-up of its old modules after an update (users restart Blender after updating) |
 
-## Submitting (the owner)
+## Updating the listing (the owner)
 
-1. Sign in to [Blender Extensions](https://extensions.blender.org/) with the maintainer's Blender ID. Open the existing Snaxis submission and check the latest review comments and uploaded version.
-2. Download the [3.0.4 extension ZIP and checksum](#package). Run `sha256sum -c snaxis-v3.0.4-extension.sha256` or compare the output of `Get-FileHash .\snaxis-v3.0.4-extension.zip -Algorithm SHA256` on Windows with the published checksum.
-3. If the latest upload is older than 3.0.4, add the ZIP as a new version of the same extension. Use the [version notes](#version-notes) if requested.
-4. Check the [listing text](#listing-text), [media](#media) and [issue tracker link](https://github.com/marc2825/Snaxis/issues). In the review thread, explain how the [three requests](#review-feedback) were addressed.
-5. Submit for review and follow the [approval queue](https://extensions.blender.org/approval-queue/). If further code changes are requested, [release a new version](DEVELOPMENT.md#releasing) before uploading the replacement ZIP.
-6. Once approved, update the README installation steps to include Get Extensions and announce the listing.
+1. [Release the new version](DEVELOPMENT.md#releasing) on GitHub, then update the [package details](#package), [listing text](#listing-text) and [version notes](#version-notes) on this page.
+2. Download the extension ZIP and its checksum from the release. Run `sha256sum -c snaxis-vX.Y.Z-extension.sha256` or compare the output of `Get-FileHash .\snaxis-vX.Y.Z-extension.zip -Algorithm SHA256` on Windows with the published checksum.
+3. Sign in to [Blender Extensions](https://extensions.blender.org/) with the maintainer's Blender ID and open the [Snaxis listing](https://extensions.blender.org/add-ons/snaxis/). Add the ZIP as a new version of the same extension, with the version notes.
+4. If features changed, update the description and [media](#media) on the listing too.
+5. If a moderator asks for code changes, release another version before uploading the replacement ZIP. Keep to [what the add-on may register](DEVELOPMENT.md#what-the-add-on-may-register).
+6. Once the new version is available, update Snaxis through **Preferences → Get Extensions** to confirm it works.

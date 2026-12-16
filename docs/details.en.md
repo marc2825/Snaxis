@@ -8,10 +8,12 @@ From 2.1.0 every release has two ZIPs with the same add-on inside:
 
 | ZIP | Blender | Installs as |
 |---|---|---|
-| `snaxis-vX.Y.Z-extension.zip` | 4.2 or later | An extension (module `bl_ext.user_default.snaxis` when installed from disk) |
+| `snaxis-vX.Y.Z-extension.zip` | 4.2 or later | An extension (module `bl_ext.user_default.snaxis` when installed from disk, `bl_ext.blender_org.snaxis` from Blender Extensions) |
 | `snaxis-vX.Y.Z.zip` | 4.0 or later | A legacy add-on (module `snaxis`) |
 
-On Blender 4.2 or later, use the extension. Both are installed with **Preferences → Add-ons → Install from Disk** (on 4.2 or later you can also drag the ZIP into Blender); do not unzip them.
+On Blender 4.2 or later, use the extension. The easiest way is from [Blender Extensions](https://extensions.blender.org/add-ons/snaxis/): open **Preferences → Get Extensions**, search for **Snaxis** and click **Install**. This needs online access to be allowed in Blender. Updates appear in the same place.
+
+To install from a ZIP instead, use **Preferences → Add-ons → Install from Disk** (**Install** on 4.1 and older) for either format. On 4.2 or later you can also drag the ZIP into Blender. Do not unzip it.
 
 Keep one copy enabled. Two copies can compete for `Shift+F`. Two copies of the same version also register the same operators and panels.
 
@@ -19,9 +21,9 @@ Keep one copy enabled. Two copies can compete for `Shift+F`. Two copies of the s
 
 1. Note your add-on preferences (Snap Behavior, Snap Distance, Snap Point Limit, colors, and Snap Search) and shortcut.
 2. In **Preferences → Add-ons**, disable the legacy add-on.
-3. Install and enable the extension ZIP. Reapply your add-on preferences and check the shortcut.
+3. Install the extension from Blender Extensions or its ZIP, and make sure it is enabled. Reapply your add-on preferences and check the shortcut.
 
-Both 3.x formats read the same Snaxis scene settings from `.blend` files. The same steps apply when switching in the other direction or from a ZIP installed from disk to a copy in another extension repository.
+Both 3.x formats read the same Snaxis scene settings from `.blend` files. The same steps apply when switching in the other direction, or from an extension ZIP installed from disk to the copy on Blender Extensions. Blender treats those two as separate extensions, so add-on preferences do not carry over.
 
 ## Updating from 2.x
 

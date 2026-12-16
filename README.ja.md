@@ -27,11 +27,25 @@
 
 ## インストールと使い方
 
+### Blender 4.2 以降（推奨）
+
+Blender 公式の拡張機能サイト [Blender Extensions](https://extensions.blender.org/add-ons/snaxis/) で公開しています。
+
+1. Blender の **Preferences → Get Extensions** を開きます。オンラインアクセスの許可を求められた場合は許可してください。
+2. **Snaxis** を検索し、**Install** をクリックします。
+
+### Blender 4.0 / 4.1、または ZIP からインストールする場合
+
 1. [Releases](https://github.com/marc2825/Snaxis/releases/latest) から、お使いの Blender に合う ZIP をダウンロードします（展開は不要です）。
    - Blender 4.2 以降: `snaxis-vX.Y.Z-extension.zip`（エクステンション）
    - Blender 4.0 / 4.1: `snaxis-vX.Y.Z.zip`（従来形式のアドオン）
 2. **Preferences → Add-ons → Install from Disk**（4.1 以前は **Install**）から ZIP ファイルを選択し、有効化します。
-3. オブジェクトまたは頂点を選択して `Shift+F` を押し、マウスで移動します。左クリックで確定、右クリックでキャンセルします。
+
+### 使い方
+
+オブジェクトまたは頂点を選択して `Shift+F` を押し、マウスで移動します。左クリックで確定、右クリックでキャンセルします。
+
+> **[ZIP 版から Blender Extensions 版への切り替え](docs/details.md#エクステンションか従来形式か)** 先に ZIP から入れた版を無効にしてください。切り替え後に、アドオン設定を設定し直し、ショートカットをご確認ください。
 
 > **[2.x からの更新](docs/details.md#2x-からの更新)** 旧版が別に残る場合は、新版を有効にする前に旧版を無効にしてください。ショートカットと既存の `.blend` の Snaxis 設定もご確認ください。
 
@@ -84,5 +98,6 @@
 
 ## 更新情報
 
+- **2026年12月16日:** 公式審査を通過し、[Blender Extensions](https://extensions.blender.org/add-ons/snaxis/) で公開されました！Blender 4.2 以降では **Preferences → Get Extensions** からインストールできます。
 - **2026年11月25日:** 名前を Smart Clipping から Snaxis に変更しました（2.1.1）。旧リポジトリへのリンクもそのまま使えます。
 - **2026年11月22日:** [MODELING HAPPY](https://modelinghappy.com/archives/71644) にて Smart Clipping として紹介されました！現在、正式頒布に向けた準備を進めています。

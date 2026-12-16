@@ -296,7 +296,7 @@ Not checked:
 
 ## Distribution
 
-From 2.1.0 the same sources ship in two ZIPs on GitHub Releases ([#38](https://github.com/marc2825/Snaxis/issues/38)). The legacy add-on uses `bl_info` and installs as `snaxis` on Blender 4.0+. The extension uses `blender_manifest.toml` and installs as `bl_ext.<repository>.snaxis` on Blender 4.2+. The extension ZIP is used for the Blender Extensions submission. The listing text and submission steps are in [EXTENSIONS.md](EXTENSIONS.md).
+From 2.1.0 the same sources ship in two ZIPs on GitHub Releases ([#38](https://github.com/marc2825/Snaxis/issues/38)). The legacy add-on uses `bl_info` and installs as `snaxis` on Blender 4.0+. The extension uses `blender_manifest.toml` and installs as `bl_ext.<repository>.snaxis` on Blender 4.2+. The extension ZIP is also the one uploaded to [Blender Extensions](https://extensions.blender.org/add-ons/snaxis/). The listing text and update steps are in [EXTENSIONS.md](EXTENSIONS.md).
 
 The add-on was called Smart Clipping up to 2.1.0. The visible name became Snaxis and the extension ID became `snaxis` in 2.1.1. Starting with 3.0.0, the legacy module is `snaxis`, the operator is `view3d.snaxis_move`, and the scene and panel IDs start with `snaxis_` and `SNAXIS_PT_` respectively. See the [upgrade guide](details.en.md#updating-from-2x) for the 2.x transition.
 
@@ -350,7 +350,7 @@ The badges are static (`img.shields.io/badge/...`): the ones that ask the GitHub
 3. Optionally preview the package: `gh workflow run release-addon.yml -f version=X.Y.Z` runs the UI tests and builds both ZIPs, their checksums, and the release notes as a workflow artifact without publishing anything.
 4. Tag the release commit (subject `release: X.Y.Z`; it is the release once tagged, so do not mark it "not tagged yet") and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. The UI tests run first, on Blender 4.0.2 and 5.2.4 with both snap search backends, and against the installed extension on 4.2.23 and 5.2.4; the release is published only when they pass. If one fails for a reason that is not the add-on's (the virtual display), re-run the failed jobs.
 5. Install the published ZIPs in Blender once to confirm they load.
-6. Upload the published extension ZIP to extensions.blender.org as a new version ([docs/EXTENSIONS.md](EXTENSIONS.md)).
+6. Upload the published extension ZIP to extensions.blender.org as a new version ([steps](EXTENSIONS.md#updating-the-listing-the-owner)).
 
 The changelog section becomes the body of the GitHub release, so keep it short and written for users. The release workflow fails if the tag does not match `bl_info`; otherwise it attaches `snaxis-vX.Y.Z.zip`, `snaxis-vX.Y.Z-extension.zip` and a `.sha256` for each.
 

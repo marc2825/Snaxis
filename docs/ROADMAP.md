@@ -4,9 +4,9 @@ These are open questions and proposals for Snaxis after 3.0.4. No target version
 
 ## Release and test coverage
 
-- **Blender Extensions** ([#38](https://github.com/marc2825/Snaxis/issues/38)). Check the existing submission and follow the [resubmission steps](EXTENSIONS.md#submitting-the-owner). After approval, test installation through Get Extensions, then check the shortcut and preferences after restarting Blender.
+- **Blender Extensions** ([#38](https://github.com/marc2825/Snaxis/issues/38)). Snaxis is now [listed](https://extensions.blender.org/add-ons/snaxis/). Test installation through Get Extensions, then check the shortcut and preferences after restarting Blender. When the next version is [added to the listing](EXTENSIONS.md#updating-the-listing-the-owner), check that updating keeps both.
 - **Intermittent Blender 5.2.4 crash** ([#52](https://github.com/marc2825/Snaxis/issues/52)). Repeat the `following_targets` test with and without snap point collection. Reduce the scene to a minimal case that still reproduces the crash on entering Edit Mode. Keep the dependency checks and report any process failure. If it reproduces without Snaxis, share the example with Blender's maintainers.
-- **Submission metadata**. Extend the [version checks](DEVELOPMENT.md#versions) to flag mismatches between the documented submission candidate and its published ZIP. Compare the guide's version and tagline with the ZIP's manifest and check that the download and checksum links name the same release.
+- **Listing metadata**. Extend the [version checks](DEVELOPMENT.md#versions) to flag mismatches between the package documented for Blender Extensions and its published ZIP. Compare the guide's version and tagline with the ZIP's manifest and check that the download and checksum links name the same release.
 
 ## Mesh Symmetry in Edit Mode
 

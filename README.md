@@ -27,11 +27,25 @@ The `tests/` folder includes the [demo scene](tests/teaser.blend) and seven guid
 
 ## Installation and usage
 
+### Blender 4.2 or later (recommended)
+
+Snaxis is available on [Blender Extensions](https://extensions.blender.org/add-ons/snaxis/), the official extensions platform.
+
+1. Open **Preferences → Get Extensions** in Blender. Allow online access if Blender asks for it.
+2. Search for **Snaxis** and click **Install**.
+
+### Blender 4.0 / 4.1, or installing from a ZIP
+
 1. Download the ZIP for your Blender from [Releases](https://github.com/marc2825/Snaxis/releases/latest) (no need to unzip it):
    - Blender 4.2 or later: `snaxis-vX.Y.Z-extension.zip` (an extension)
    - Blender 4.0 / 4.1: `snaxis-vX.Y.Z.zip` (a legacy add-on)
 2. Choose the ZIP under **Preferences → Add-ons → Install from Disk** (**Install** on 4.1 and older) and enable it.
-3. Select an object or vertices, press `Shift+F` and move the mouse. Left click confirms, right click cancels.
+
+### Usage
+
+Select an object or vertices, press `Shift+F` and move the mouse. Left click confirms, right click cancels.
+
+> **[Switching from a ZIP to Blender Extensions?](docs/details.en.md#extension-or-legacy-add-on)** Disable the copy you installed from the ZIP first, then set your add-on preferences again and check your shortcut.
 
 > **[Updating from 2.x?](docs/details.en.md#updating-from-2x)** Disable any separate 2.x copy before enabling 3.x. Recheck your shortcut and Snaxis settings in existing `.blend` files.
 
@@ -84,5 +98,6 @@ Note: versions up to v2.0.2 (before the official distribution) were distributed 
 
 ## Updates
 
+- **December 16, 2026:** Snaxis passed review and is now available on [Blender Extensions](https://extensions.blender.org/add-ons/snaxis/)! On Blender 4.2 or later, you can install it from **Preferences → Get Extensions**.
 - **November 25, 2026:** Renamed from Smart Clipping to Snaxis (2.1.1). Links to the old repository still work.
 - **November 22, 2026:** Featured on [MODELING HAPPY](https://modelinghappy.com/archives/71644) as Smart Clipping! We are now preparing for the official distribution.
