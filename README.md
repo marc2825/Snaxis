@@ -8,6 +8,10 @@
 </p>
 
 <p>
+  <a href="https://extensions.blender.org/add-ons/snaxis/"><img src="https://img.shields.io/badge/Blender%20Extensions-Get%20Snaxis-E87D0D?style=for-the-badge&amp;logo=blender&amp;logoColor=white&amp;labelColor=265787" alt="Get Snaxis on Blender Extensions"></a>
+</p>
+
+<p>
   <a href="README.ja.md"><img src="https://img.shields.io/badge/README-%E6%97%A5%E6%9C%AC%E8%AA%9E-1f6feb?style=for-the-badge&amp;labelColor=0d419d" alt="日本語のREADME"></a>
   <a href="README.md"><img src="https://img.shields.io/badge/README-%E2%9C%93%20English-2ea44f?style=for-the-badge&amp;labelColor=1a7f37" alt="README in English (this page)"></a>
 </p>
